@@ -1,51 +1,54 @@
 # 🍲 ភោជនីយដ្ឋាន ភូមិយើង (Phum Yeung Restaurant)
-### Production-Ready All-in-One Food & Restaurant E-Commerce Platform
+### All-in-One Food & Restaurant E-Commerce Platform (Flutter + Node.js + Firebase Firestore + React Admin)
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![State Management](https://img.shields.io/badge/Riverpod-3.5-blue)](https://riverpod.dev)
-[![Backend](https://img.shields.io/badge/Render-Hosted%20API-46E3B7?logo=render&logoColor=white)](https://e-restaurant-uk4w.onrender.com/api)
-[![Database](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)](https://mongodb.com)
+[![Backend](https://img.shields.io/badge/Node.js-Express-339933?logo=nodedotjs&logoColor=white)](./backend)
+[![Database](https://img.shields.io/badge/Firebase-Cloud%20Firestore-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/docs/firestore)
+[![Admin Panel](https://img.shields.io/badge/React-Vite%20Admin-61DAFB?logo=react&logoColor=black)](./admin_panel)
 [![Payment](https://img.shields.io/badge/NBC%20Bakong-KHQR-red)](https://bakong.nbc.org.kh)
 
 ---
 
 ## 🌟 សេចក្តីសង្ខេបគម្រោង (Project Overview)
 
-គម្រោង **ភោជនីយដ្ឋាន ភូមិយើង (Phum Yeung Restaurant)** គឺជាកម្មវិធី E-Commerce ផ្នែកម្ហូបអាហារពេញលេញ (Full-Stack) ដែលត្រូវបានបង្កើតឡើងដោយប្រើប្រាស់ **Flutter 3** និងដំណើរការបានយ៉ាងរលូនលើគ្រប់ Platform ទាំងអស់ (**Web Browser, Android, iOS និង Desktop**)។
+គម្រោង **ភោជនីយដ្ឋាន ភូមិយើង (Phum Yeung Restaurant)** គឺជាប្រព័ន្ធ E-Commerce ផ្នែកម្ហូបអាហារពេញលេញ (Full-Stack) ដែលរួមមាន៖
+1. **`flutter_app/`** — កម្មវិធីអតិថិជន (Customer App) សម្រាប់ **Web Browser, Android, iOS និង Desktop**។
+2. **`backend/`** — Node.js (Express) REST API ភ្ជាប់ជាមួយ **Firebase Cloud Firestore (Spark Free Plan)**, Email OTP, និងប្រព័ន្ធទូទាត់ **NBC Bakong KHQR**។
+3. **`admin_panel/`** — ផ្ទាំងគ្រប់គ្រងសម្រាប់អ្នកគ្រប់គ្រងហាង (React + TypeScript + Vite)។
 
-កម្មវិធីនេះត្រូវបានភ្ជាប់ផ្ទាល់ជាមួយ **Cloud Backend API** នៅលើ Render និង Database **MongoDB Atlas** ព្រមទាំងមានប្រព័ន្ធទូទាត់ប្រាក់ពិតប្រាកដ **NBC Bakong KHQR** តាមស្តង់ដារជាតិកម្ពុជា។
-
-### 🌐 ដំណភ្ជាប់សំខាន់ៗ (Live Links & Endpoints)
+### 🌐 ដំណភ្ជាប់សំខាន់ៗ (Links & Endpoints)
 * 🐙 **GitHub Repository:** [https://github.com/Vatana007/App-ECommerce-Flutter.git](https://github.com/Vatana007/App-ECommerce-Flutter.git)
-* ☁️ **Live Cloud Backend API:** `https://e-restaurant-uk4w.onrender.com/api`
-* 📡 **Health Check:** `https://e-restaurant-uk4w.onrender.com/api/health`
+* 🏠 **Local Backend API (Dev Default):** `http://localhost:5000/api` (ឬ `http://10.0.2.2:5000/api` សម្រាប់ Android Emulator)
+* ☁️ **Cloud Backend API:** `https://e-restaurant-uk4w.onrender.com/api`
+* 📡 **Health Check:** `/api/health` → `{"ok":true,"db":"firestore"}`
 
 ---
 
 ## ✨ មុខងារសំខាន់ៗ (Key Features)
 
 ### 🍱 ១. បញ្ជីមុខម្ហូប និងប្រភេទម្ហូប (Food Catalog & Categories)
-- ទាញយកមុខម្ហូបពិតប្រាកដជាង ៥៩ មុខពី **MongoDB Atlas** តាមរយៈ API។
-- មានតម្រៀបតាមប្រភេទម្ហូបដូចជា៖ `គ្រឿងសមុទ្រ`, `មាន់ស្រែ`, `ទា និង ក្ងាន`, `សាច់ជ្រូក`, `សាច់គោ`, `ភេសជ្ជៈ`...
-- មុខងារស្វែងរកម្ហូបរហ័ស (Real-time Instant Search) និងច្រោះតាមកម្រិតហិរ (Mild, Hot, Extra)។
-- បង្ហាញរូបភាពម្ហូបពិតៗដែលមានគុណភាពច្បាស់ (High Resolution Static Image Serving)។
+- ទាញយកបញ្ជីប្រភេទម្ហូប និងមុខម្ហូបពី **Firebase Cloud Firestore** តាមរយៈ API (មាន In-Memory Cache ៥ នាទី ដើម្បីកាត់បន្ថយ Firestore reads)។
+- គាំទ្រប្រភេទម្ហូបដូចជា៖ `មុខម្ហូបពិសេស`, `ទា និង ក្ងាន`, `មាន់ស្រែ`, `សាច់ជ្រូក`, `សាច់គោ`, `អន្ទង់ និង កង្កែប`, `ត្រី និង ក្តាម`, `គ្រឿងសមុទ្រ`, `សម្ល និង ស៊ុប`, `ភេសជ្ជៈ`។
+- មុខងារស្វែងរក (Search), តម្រៀបតាមប្រភេទ, មុខម្ហូបពេញនិយម (Featured) និងបញ្ជីពេញចិត្ត (Wishlist)។
 
-### 🔐 ២. ប្រព័ន្ធគណនីអតិថិជន (Customer Auth & OTP Verification)
-- **ចុះឈ្មោះ (Register):** បញ្ចូលឈ្មោះ លេខទូរស័ព្ទ អ៊ីមែល និងពាក្យសម្ងាត់។
-- **ផ្ទៀងផ្ទាត់លេខកូដ OTP ៦ ខ្ទង់ (6-digit OTP Screen):** ផ្ទៀងផ្ទាត់លេខកូដសុវត្ថិភាព ដូចគ្នានឹងប្រព័ន្ធ Web។
-- **ចូលប្រើ (Login):** ចូលតាមរយៈ Email ឬ Phone Number ជាមួយ JWT Token Authentication។
+### 🔐 ២. ប្រព័ន្ធគណនីអតិថិជន និងរូបភាព Profile (Customer Auth, OTP & Avatar)
+- **ចុះឈ្មោះ និងផ្ទៀងផ្ទាត់ OTP (Register & 6-Digit Email OTP):** ផ្ញើលេខកូដ ៦ ខ្ទង់តាម Email (ឬ `devCode` ក្នុង Dev Mode ពេលមិនទាន់កំណត់ SMTP)។
+- **ចូលប្រើ (Login):** ចូលប្រើដោយ Email និង Password ជាមួយ JWT Token Authentication (`Bearer <token>`)។
+- **កែប្រែព័ត៌មាន និងរូបភាព Profile (Profile & Avatar Storage):**
+  - អតិថិជនអាចបន្ថែម/ប្តូរ/លុបរូបភាព Profile (គាំទ្រ `JPG`, `PNG`, `WebP` ទំហំតូចជាង `250KB`, ពិនិត្យ magic bytes ទាំងនៅ App និង Backend)។
+  - **កន្លែងរក្សាទុករូបភាព៖** រូបភាពត្រូវបានបម្លែងជា Base64 Data URI (`data:image/...;base64,...`) ហើយរក្សាទុកក្នុង **Cloud Firestore** (Collection `customers` → Document `<userId>` → Field `avatar`) មិនចាំបាច់ប្រើ Firebase Storage ទេ និងរក្សាទុក Cache លើឧបករណ៍/Browser (`customer_user_data` ក្នុង `FlutterSecureStorage` / `localStorage`)។
 
 ### 💳 ៣. ប្រព័ន្ធទូទាត់ប្រាក់ Bakong KHQR (NBC Standard KHQR)
-- បង្កើត **EMVCo Compliant String (Tag 00 - 99)** ជាមួយ CRC16-CCITT Checksum ត្រឹមត្រូវ ១០០%។
-- គណនា **MD5 Hash** សម្រាប់ផ្ទៀងផ្ទាត់ប្រតិបត្តិការផ្ទាល់ជាមួយ National Bank of Cambodia (NBC Bakong API)។
-- ប៊ូតុងផ្ទៀងផ្ទាត់ ២ ជម្រើស៖ **ពិនិត្យដោយដៃ (Manual)** និង **ពិនិត្យស្វ័យប្រវត្តិ (Auto-Check: ON/OFF)**។
+- បង្កើត KHQR String និង QR Code តាមស្តង់ដារ **NBC Bakong** ជាមួយ **MD5 Hash** សម្រាប់តាមដានការទូទាត់។
+- គាំទ្រការពិនិត្យស្ថានភាពទូទាត់ទាំង **Auto-Polling** និង **ពិនិត្យដោយដៃ** តាម `POST /api/payments/bakong/check-md5`។
 
 ### 💵 ៤. ប្រព័ន្ធរូបិយប័ណ្ណទ្វេ (Dual Currency: USD $ & KHR ៛)
-- បង្ហាញតម្លៃជា ២ ប្រភេទក្នុងពេលតែមួយ (ដុល្លារ `$ ` និង រៀល `៛`) តាមអត្រាប្តូរប្រាក់ស្តង់ដារ `1 USD = 4,100 KHR`។
+- បង្ហាញតម្លៃជាដុល្លារ (`$`) និងរៀល (`៛`) ក្នុងពេលតែមួយ តាមអត្រាប្តូរប្រាក់ `1 USD = 4,100 KHR`។
 
 ### 🇰🇭 ៥. អក្សរខ្មែរស្រស់ស្អាត (Typography)
-- ប្រើប្រាស់ពុម្ពអក្សរផ្លូវការ **Kantumruy Pro** ពី Google Fonts ដែលធានាការបង្ហាញតួអក្សរខ្មែរបានស្អាត និងត្រឹមត្រូវគ្រប់ទំហំអេក្រង់។
+- ប្រើប្រាស់ពុម្ពអក្សរ **Kantumruy Pro** ពី Google Fonts សម្រាប់ការបង្ហាញអក្សរខ្មែរច្បាស់ស្អាតគ្រប់ទំហំអេក្រង់។
 
 ---
 
@@ -53,28 +56,47 @@
 
 ```text
 Project-Final/
-├── flutter_app/                    # កម្មវិធី Flutter Frontend (Mobile + Web)
+├── flutter_app/                    # កម្មវិធី Flutter Frontend (Mobile + Web + Desktop)
 │   ├── lib/
 │   │   ├── main.dart               # App Entrypoint & ProviderScope
 │   │   ├── app/
 │   │   │   ├── app.dart            # MaterialApp.router, AppTheme & Localization
 │   │   │   └── router/             # GoRouter Configuration គ្រប់ Route ទាំងអស់
 │   │   ├── core/
-│   │   │   ├── config/             # AppConfig (ចង្អុលទៅ Cloud Backend ស្វ័យប្រវត្តិ)
+│   │   │   ├── config/             # AppConfig (Local Dev API / Cloud API flags)
 │   │   │   ├── network/            # DioClient ជាមួយ AuthInterceptor & LogInterceptor
+│   │   │   ├── storage/            # SecureStorageService (Mobile SecureStorage / Web localStorage)
 │   │   │   └── theme/              # Kantumruy Pro Font & App Colors
 │   │   ├── features/
-│   │   │   ├── auth/               # Customer Login, Register, OTP Verification
-│   │   │   ├── catalog/            # Categories, Dishes Grid, Live Search, Riverpod
+│   │   │   ├── auth/               # Customer Login, Register, OTP Verification, Profile Sync
+│   │   │   ├── catalog/            # Categories, Dishes Grid, Search, Riverpod
 │   │   │   ├── cart/               # Cart State, Quantity Update, Promo Code Engine
-│   │   │   ├── checkout/           # Delivery address, payment options
-│   │   │   ├── orders/             # Order tracking timeline & history
-│   │   │   ├── product_detail/     # Dish details, spice levels, add-to-cart
-│   │   │   └── profile/            # Customer profile & store info
+│   │   │   ├── checkout/           # Delivery Address, Bakong KHQR Payment, Order Success
+│   │   │   ├── home/               # Home Screen & Featured Dishes
+│   │   │   ├── orders/             # Order Tracking Timeline & History
+│   │   │   ├── product_detail/     # Dish Details, Spice Levels, Add-to-Cart
+│   │   │   ├── profile/            # Customer Profile, Avatar Upload & Store Info
+│   │   │   ├── splash/             # Splash Screen
+│   │   │   └── wishlist/           # Saved Favorite Dishes
 │   │   └── shared/
-│   │       ├── models/money.dart   # Dual Currency Helper ($ & ៛)
-│   │       └── widgets/            # ProductCard, BottomNavigationBar...
+│   │       ├── models/             # Money Dual Currency Helper ($ & ៛), etc.
+│   │       └── widgets/            # ProfileAvatarImage, MainShell, Shared Widgets
 │   └── pubspec.yaml
+│
+├── backend/                        # Node.js Express + Firebase Cloud Firestore REST API
+│   ├── src/
+│   │   ├── config/                 # Env config & Firebase Admin SDK (Firestore)
+│   │   ├── controllers/            # Auth, Catalog, Orders, Payments, Promos, Admin
+│   │   ├── middleware/             # JWT Auth, Admin RBAC/CSRF, Rate Limiting
+│   │   ├── routes/                 # Express API Route Definitions
+│   │   ├── scripts/seed.js         # Seed Categories, Dishes, Promos, Admin Users
+│   │   └── utils/                  # Cache, KHQR, Mailer
+│   ├── tests/api.test.js           # Node.js API Contract Tests
+│   └── README.md                   # ការណែនាំលម្អិតសម្រាប់ Backend & Firebase Setup
+│
+├── admin_panel/                    # React + TypeScript + Vite Admin Dashboard
+│   ├── src/
+│   └── package.json
 │
 ├── CONTRIBUTING.md                 # ការណែនាំលម្អិតសម្រាប់ការធ្វើការជាក្រុម
 └── README.md                       # ឯកសារណែនាំទូទៅនៃគម្រោង
@@ -84,36 +106,47 @@ Project-Final/
 
 ## ⚡ របៀបដំណើរការ (Quick Start Guide)
 
-> [!TIP]
-> ដោយសារកូដត្រូវបានភ្ជាប់ជាមួយ Cloud Backend នៅលើ Render រួចជាស្រេច អ្នក**មិនចាំបាច់បើក Local Backend ទេ**។ គ្រាន់តែ Clone រួច Run Flutter គឺដំណើរការភ្លាមៗ!
-
 ### ១. Clone គម្រោង
 ```bash
 git clone https://github.com/Vatana007/App-ECommerce-Flutter.git
 cd App-ECommerce-Flutter
-git checkout develop
 ```
 
-### ២. ដំណើរការ Flutter App
+### ២. ដំណើរការ Local Backend (Node.js + Firebase Firestore)
+នៅក្នុង Dev Mode, `flutter_app` ចង្អុលទៅ Local Backend (`http://localhost:5000/api` ឬ `http://10.0.2.2:5000/api` លើ Android Emulator) ជាលំនាំដើម (មើល [backend/README.md](backend/README.md) សម្រាប់ការបង្កើត `serviceAccountKey.json` និង `.env`)៖
+```bash
+cd backend
+npm install
+npm run seed   # ដំណើរការម្តងដំបូងដើម្បីបញ្ចូលទិន្នន័យទៅ Firestore
+npm run dev    # បើក Server នៅ http://localhost:5000
+```
+
+### ៣. ដំណើរការ Flutter App
 ចូលទៅកាន់ folder `flutter_app` រួចដំឡើង dependencies៖
 ```bash
 cd flutter_app
 flutter pub get
 ```
 
-#### ជម្រើស A: ដំណើរការលើ Web Browser (Google Chrome)
+#### ជម្រើស A: ដំណើរការជាមួយ Local Backend
 ```bash
-flutter run -d chrome
+flutter run -d chrome    # Web Browser
+flutter run -d android   # Android Emulator ឬទូរស័ព្ទពិត
+flutter run -d windows   # Windows Desktop
 ```
 
-#### ជម្រើស B: ដំណើរការលើ Android Emulator ឬទូរស័ព្ទពិត
+#### ជម្រើស B: ដំណើរការជាមួយ Cloud Backend (Render)
 ```bash
-flutter run -d android
+flutter run -d chrome --dart-define=USE_CLOUD_API=true
+# ឬកំណត់ URL ផ្ទាល់៖
+flutter run -d chrome --dart-define=API_BASE_URL=https://e-restaurant-uk4w.onrender.com/api
 ```
 
-#### ជម្រើស C: ដំណើរការលើ Windows Desktop
+### ៤. ដំណើរការ Admin Panel (Optional)
 ```bash
-flutter run -d windows
+cd admin_panel
+npm install
+npm run dev
 ```
 
 ---
@@ -148,29 +181,54 @@ gitGraph
 
 ---
 
-## 📡 បញ្ជី API Endpoints (Cloud Backend API)
+## 📡 បញ្ជី API Endpoints (Backend API)
 
 | Method | Endpoint | មុខងារ |
 |---|---|---|
-| `GET` | `/api/health` | ពិនិត្យស្ថានភាព Server & MongoDB Atlas |
+| `GET` | `/api/health` | ពិនិត្យស្ថានភាព Server & Cloud Firestore |
 | `GET` | `/api/categories` | បញ្ជីប្រភេទម្ហូបទាំងអស់ |
-| `GET` | `/api/dishes` | បញ្ជីមុខម្ហូបទាំងអស់ទាំង ៥៩ មុខ |
+| `GET` | `/api/dishes` | បញ្ជីមុខម្ហូប (គាំទ្រ `limit`, `cursor`, `category_id`, `search`, `featured`) |
 | `GET` | `/api/dishes/:id` | ព័ត៌មានលម្អិតនៃមុខម្ហូបមួយ |
-| `POST` | `/api/v1/auth/customer/login` | ចូលប្រើប្រាស់សម្រាប់អតិថិជន |
-| `POST` | `/api/v1/auth/customer/register` | ចុះឈ្មោះគណនីអតិថិជនថ្មី |
-| `POST` | `/api/v1/orders` | បង្កើត Order និងទទួលយក KHQR សម្រាប់ទូទាត់ |
-| `GET` | `/api/v1/orders/:id` | តាមដានស្ថានភាព Order |
-| `GET` | `/images/foods/:filename` | ទាញយករូបភាពម្ហូប |
+| `POST` | `/api/auth/customer/register` | ចុះឈ្មោះគណនីអតិថិជនថ្មី និងផ្ញើ OTP |
+| `POST` | `/api/auth/customer/verify` | ផ្ទៀងផ្ទាត់លេខកូដ OTP ៦ ខ្ទង់ |
+| `POST` | `/api/auth/customer/resend` | ស្នើសុំផ្ញើលេខកូដ OTP ថ្មី |
+| `POST` | `/api/auth/customer/login` | ចូលប្រើប្រាស់សម្រាប់អតិថិជន |
+| `GET` | `/api/auth/customer/me` | ទាញយកព័ត៌មានគណនីបច្ចុប្បន្ន *(Bearer JWT)* |
+| `PUT` | `/api/auth/customer/profile` | កែប្រែឈ្មោះ, លេខទូរស័ព្ទ, អាសយដ្ឋាន និង `avatar` *(Bearer JWT)* |
+| `POST` | `/api/promos/validate` | ផ្ទៀងផ្ទាត់កូដបញ្ចុះតម្លៃ |
+| `POST` | `/api/payments/bakong/generate` | បង្កើត Bakong KHQR String & QR |
+| `POST` | `/api/payments/bakong/check-md5` | ផ្ទៀងផ្ទាត់ស្ថានភាពទូទាត់ KHQR តាម MD5 |
+| `POST` | `/api/orders` | បង្កើត Order ថ្មី |
+| `GET` | `/api/orders/my-orders` | ទាញយកប្រវត្តិ Order របស់អតិថិជន *(Bearer JWT)* |
+| `GET` | `/api/orders/:id` | តាមដានស្ថានភាព Order |
+| `GET` | `/images/foods/:filename` | ទាញយករូបភាពម្ហូប Static |
 
 ---
 
-## 🎁 កូដប្រូម៉ូសិនសាកល្បង (Test Promo Codes)
+## 🎁 កូដប្រូម៉ូសិនសាកល្បង (Seeded Promo Codes)
+
+យោងតាម `backend/src/scripts/seed.js`៖
 
 | កូដ (Promo Code) | ការបញ្ចុះតម្លៃ | លក្ខខណ្ឌ |
 |---|---|---|
-| `PHUM10` | បញ្ចុះតម្លៃ **10%** | សម្រាប់ការកុម្ម៉ង់ដំបូង |
-| `KHMER20` | បញ្ចុះតម្លៃ **20%** | សម្រាប់ការកុម្ម៉ង់ចាប់ពី $20 ឡើងទៅ |
-| `FREESHIP` | មិនគិតថ្លៃដឹក **$1.50** | ដឹកជញ្ជូនឥតគិតថ្លៃ |
+| `PHUM10` | បញ្ចុះតម្លៃ **10%** | គ្មានលក្ខខណ្ឌចំណាយអប្បបរមា (`$0`) |
+| `KHMER20` | បញ្ចុះតម្លៃ **20%** | សម្រាប់ការកុម្ម៉ង់ចាប់ពី `$5.00` ឡើងទៅ |
+| `FREESHIP` | បញ្ចុះតម្លៃថេរ **$3.00** | គ្មានលក្ខខណ្ឌចំណាយអប្បបរមា (`$0`) |
+
+---
+
+## 🧪 ការធ្វើតេស្ត (Running Tests)
+
+```bash
+# តេស្ត Backend API Contracts
+cd backend
+npm test
+
+# តេស្ត Flutter App
+cd flutter_app
+flutter analyze
+flutter test
+```
 
 ---
 
