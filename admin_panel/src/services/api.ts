@@ -12,7 +12,7 @@ import type {
 } from '../types';
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+  (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 
 let inMemoryCsrfToken = '';
 let unauthorizedHandler: (() => void) | null = null;
@@ -52,11 +52,16 @@ async function apiRequest<T>(
     }
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error('Cannot connect to the server. Please check your connection and try again.');
+  }
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -148,6 +153,7 @@ export async function fetchAdminSession(): Promise<{
 
 export interface AnalyticsData {
   totalRevenue: number;
+  totalOrderValue: number;
   totalOrders: number;
   activeOrdersCount: number;
   dishesCount: number;

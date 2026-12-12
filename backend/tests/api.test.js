@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { catalogCache } from '../src/utils/cache.js';
+import { createMockFirestore } from './helpers/firestore.js';
 
 // Prevent unit/contract tests from sending real Gmail SMTP emails to mock addresses
 env.nodeEnv = 'test';
@@ -281,7 +282,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     // 5. Bakong KHQR Generate
     const khqrRes = await fetch(`${baseUrl}/payments/bakong/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': 'initial-checkout-0001' },
       body: JSON.stringify({
         amount: 18450,
         currency: 'KHR',
@@ -300,6 +301,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'unknown-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -313,6 +315,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'unpaid-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -340,7 +343,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     // 6c. Verified server khqr_transactions marks order paid & blocks MD5 replay
     const paidKhqrRes = await fetch(`${baseUrl}/payments/bakong/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': 'paid-checkout-000001' },
       body: JSON.stringify({
         amount: 33210,
         currency: 'KHR',
@@ -354,6 +357,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'paid-checkout-000001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -376,6 +380,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'replay-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -386,14 +391,13 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         items: [{ dishId: 'dish_1', quantity: 2 }],
       }),
     });
-    assert.equal(replayOrderRes.status, 201);
-    assert.equal((await replayOrderRes.json()).data.isPaid, false);
+    assert.equal(replayOrderRes.status, 403);
 
     const myOrdersRes = await fetch(`${baseUrl}/orders/my-orders`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(myOrdersRes.status, 200);
-    assert.equal((await myOrdersRes.json()).data.length, 3);
+    assert.equal((await myOrdersRes.json()).data.length, 2);
 
     // 6d. IDOR protection: unauthenticated order detail blocked (403), owner allowed (200)
     const idorRes = await fetch(`${baseUrl}/orders/${orderJson.data.orderId}`);
@@ -497,7 +501,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
 
     const checkMd5Res = await fetch(`${baseUrl}/payments/bakong/check-md5`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ md5: khqrJson.data.md5 }),
     });
     assert.equal(checkMd5Res.status, 200);

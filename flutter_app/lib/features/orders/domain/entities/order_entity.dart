@@ -1,14 +1,27 @@
 import 'package:flutter_app/core/config/app_config.dart';
 
-enum OrderStatus { pending, preparing, processing, delivering, shipped, delivered, cancelled }
+enum OrderStatus {
+  pending,
+  preparing,
+  processing,
+  delivering,
+  shipped,
+  delivered,
+  cancelled,
+}
+
 enum PaymentStatus { unpaid, paid, failed, refunded }
+
 enum PaymentMethod { khqr, cod, card }
 
 String? _resolveImageUrl(dynamic raw) {
   final str = raw?.toString().trim();
   if (str == null || str.isEmpty) return null;
   if (str.startsWith('http://') || str.startsWith('https://')) return str;
-  final baseHost = AppConfig.cloudApiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  final baseHost = AppConfig.cloudApiBaseUrl.replaceFirst(
+    RegExp(r'/api/?$'),
+    '',
+  );
   return str.startsWith('/') ? '$baseHost$str' : '$baseHost/$str';
 }
 
@@ -34,11 +47,15 @@ class OrderItemEntity {
     final quantity = (json['quantity'] as num?)?.toInt() ?? 1;
     final nameKm = json['name_km']?.toString() ?? '';
     final nameEn = json['name_en']?.toString() ?? '';
-    final resolvedName = json['name']?.toString() ??
-        (nameKm.isNotEmpty ? nameKm : (nameEn.isNotEmpty ? nameEn : 'មុខម្ហូប'));
+    final resolvedName =
+        json['name']?.toString() ??
+        (nameKm.isNotEmpty
+            ? nameKm
+            : (nameEn.isNotEmpty ? nameEn : 'មុខម្ហូប'));
 
     return OrderItemEntity(
-      productId: json['product_id']?.toString() ??
+      productId:
+          json['product_id']?.toString() ??
           json['dishId']?.toString() ??
           json['_id']?.toString() ??
           '',
@@ -51,14 +68,14 @@ class OrderItemEntity {
   }
 
   Map<String, dynamic> toJson() => {
-        'product_id': productId,
-        'dishId': productId,
-        'name': name,
-        'price': price,
-        'image': image,
-        'quantity': quantity,
-        'subtotal': subtotal,
-      };
+    'product_id': productId,
+    'dishId': productId,
+    'name': name,
+    'price': price,
+    'image': image,
+    'quantity': quantity,
+    'subtotal': subtotal,
+  };
 }
 
 class OrderEntity {
@@ -80,6 +97,10 @@ class OrderEntity {
   final String? notes;
   final DateTime? paidAt;
   final DateTime createdAt;
+  final String? checkoutKey;
+  final String? guestAccessToken;
+  final String? promoCode;
+  final bool serverConfirmed;
 
   const OrderEntity({
     required this.id,
@@ -100,6 +121,10 @@ class OrderEntity {
     this.notes,
     this.paidAt,
     required this.createdAt,
+    this.checkoutKey,
+    this.guestAccessToken,
+    this.promoCode,
+    this.serverConfirmed = false,
   });
 
   static OrderStatus parseStatus(String? status) {
@@ -154,7 +179,8 @@ class OrderEntity {
         .toList();
 
     final rawShipping = json['shipping_address'];
-    final Map<String, dynamic> resolvedAddress = rawShipping is Map<String, dynamic>
+    final Map<String, dynamic> resolvedAddress =
+        rawShipping is Map<String, dynamic>
         ? rawShipping
         : {
             'name': json['customerName']?.toString() ?? 'អតិថិជន',
@@ -169,22 +195,28 @@ class OrderEntity {
         : parsePaymentStatus(json['payment_status']?.toString());
 
     return OrderEntity(
-      id: json['orderId']?.toString() ??
+      id:
+          json['orderId']?.toString() ??
           json['order_id']?.toString() ??
           json['id']?.toString() ??
           json['_id']?.toString() ??
           '',
-      userId: json['customer_id']?.toString() ??
-          json['user_id']?.toString() ??
-          '',
+      checkoutKey: json['checkout_key']?.toString(),
+      guestAccessToken: json['guest_access_token']?.toString(),
+      promoCode: json['promoCode']?.toString(),
+      serverConfirmed: json['server_confirmed'] as bool? ?? true,
+      userId:
+          json['customer_id']?.toString() ?? json['user_id']?.toString() ?? '',
       items: itemsList,
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       discount: (json['discount'] as num?)?.toDouble() ?? 0.0,
-      shippingFee: (json['deliveryFee'] as num?)?.toDouble() ??
+      shippingFee:
+          (json['deliveryFee'] as num?)?.toDouble() ??
           (json['shipping_fee'] as num?)?.toDouble() ??
           (json['delivery_fee'] as num?)?.toDouble() ??
           0.0,
-      totalAmount: (json['total'] as num?)?.toDouble() ??
+      totalAmount:
+          (json['total'] as num?)?.toDouble() ??
           (json['total_amount'] as num?)?.toDouble() ??
           0.0,
       status: parseStatus(json['status']?.toString()),
@@ -195,7 +227,8 @@ class OrderEntity {
       shippingAddress: resolvedAddress,
       khqrString: json['khqr_string']?.toString(),
       khqrMd5: json['khqr_md5']?.toString(),
-      deliveryType: json['orderType']?.toString() ??
+      deliveryType:
+          json['orderType']?.toString() ??
           json['order_type']?.toString() ??
           json['delivery_type']?.toString() ??
           'delivery',
@@ -204,11 +237,13 @@ class OrderEntity {
       paidAt: json['paid_at'] != null
           ? DateTime.tryParse(json['paid_at'].toString())
           : (json['isPaid'] == true && json['createdAt'] != null
-              ? DateTime.tryParse(json['createdAt'].toString())
-              : null),
+                ? DateTime.tryParse(json['createdAt'].toString())
+                : null),
       createdAt: (json['createdAt'] ?? json['created_at']) != null
-          ? DateTime.tryParse((json['createdAt'] ?? json['created_at']).toString()) ??
-              DateTime.now()
+          ? DateTime.tryParse(
+                  (json['createdAt'] ?? json['created_at']).toString(),
+                ) ??
+                DateTime.now()
           : DateTime.now(),
     );
   }
@@ -270,6 +305,10 @@ class OrderEntity {
     String? khqrString,
     String? khqrMd5,
     DateTime? paidAt,
+    String? checkoutKey,
+    String? guestAccessToken,
+    String? promoCode,
+    bool? serverConfirmed,
   }) {
     return OrderEntity(
       id: id ?? this.id,
@@ -290,6 +329,10 @@ class OrderEntity {
       notes: notes,
       paidAt: paidAt ?? this.paidAt,
       createdAt: createdAt,
+      checkoutKey: checkoutKey ?? this.checkoutKey,
+      guestAccessToken: guestAccessToken ?? this.guestAccessToken,
+      promoCode: promoCode ?? this.promoCode,
+      serverConfirmed: serverConfirmed ?? this.serverConfirmed,
     );
   }
 }

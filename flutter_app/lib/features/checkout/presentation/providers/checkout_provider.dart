@@ -1,5 +1,5 @@
-import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
@@ -8,6 +8,7 @@ import 'package:flutter_app/features/catalog/presentation/providers/catalog_prov
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/orders/presentation/providers/orders_provider.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
+import 'package:flutter_app/features/orders/data/order_submission.dart';
 
 class OrderSubmissionException implements Exception {
   final String message;
@@ -88,6 +89,9 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       promoCode: normalizedPromo,
       notes: state.address.note,
       createdAt: DateTime.now(),
+      checkoutKey: checkoutKey,
+      guestAccessToken: secret(),
+      promoCode: promoCode,
     );
   }
 
@@ -218,5 +222,6 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
   }
 }
 
-final checkoutProvider =
-    NotifierProvider<CheckoutNotifier, CheckoutState>(CheckoutNotifier.new);
+final checkoutProvider = NotifierProvider<CheckoutNotifier, CheckoutState>(
+  CheckoutNotifier.new,
+);

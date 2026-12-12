@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,18 +55,19 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
   final ValueNotifier<int> _secondsRemainingNotifier = ValueNotifier<int>(120);
   final ValueNotifier<bool> _isAutoPollingNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _isVerifyingNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _isSubmittingOrderNotifier =
-      ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _isSubmittingOrderNotifier = ValueNotifier<bool>(
+    false,
+  );
   final ValueNotifier<bool> _isPaidNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _isExpiredNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _apiLimitHitNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<int> _manualCheckAttemptsNotifier =
-      ValueNotifier<int>(0);
+  final ValueNotifier<int> _manualCheckAttemptsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<_QrCardState> _qrStateNotifier =
       ValueNotifier<_QrCardState>(const _QrCardState(isLoading: true));
   late final ValueNotifier<String> _formattedKhrNotifier;
-  final ValueNotifier<String> _merchantNameNotifier =
-      ValueNotifier<String>('Phum Yeung Restaurant');
+  final ValueNotifier<String> _merchantNameNotifier = ValueNotifier<String>(
+    'Phum Yeung Restaurant',
+  );
 
   late final Listenable _timerPillListenable;
   late final Listenable _qrContentListenable;
@@ -90,19 +92,27 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
   void initState() {
     super.initState();
     _khrAmount = math.max(100, (widget.order.totalAmount * 4100).round());
-    _formattedKhrNotifier =
-        ValueNotifier<String>('${_khrFormatter.format(_khrAmount)} ៛');
+    _formattedKhrNotifier = ValueNotifier<String>(
+      '${_khrFormatter.format(_khrAmount)} ៛',
+    );
     _formattedUsd = Money(amount: widget.order.totalAmount)
         .format(targetCurrency: Currency.usd);
     _khqrPayload = widget.order.khqrString;
     _khqrMd5 = widget.order.khqrMd5;
 
-    _timerPillListenable =
-        Listenable.merge([_isPaidNotifier, _isExpiredNotifier]);
-    _qrContentListenable = Listenable.merge(
-        [_qrStateNotifier, _isExpiredNotifier, _isPaidNotifier]);
-    _rateLimitListenable =
-        Listenable.merge([_apiLimitHitNotifier, _isPaidNotifier]);
+    _timerPillListenable = Listenable.merge([
+      _isPaidNotifier,
+      _isExpiredNotifier,
+    ]);
+    _qrContentListenable = Listenable.merge([
+      _qrStateNotifier,
+      _isExpiredNotifier,
+      _isPaidNotifier,
+    ]);
+    _rateLimitListenable = Listenable.merge([
+      _apiLimitHitNotifier,
+      _isPaidNotifier,
+    ]);
     _autoCheckListenable = Listenable.merge([
       _isAutoPollingNotifier,
       _isPaidNotifier,
@@ -189,6 +199,15 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
 
   /// Calls the real E-Restaurant Bakong KHQR generator (`POST /payments/bakong/generate`).
   Future<void> _generateRealBakongKhqr({bool forceRegenerate = false}) async {
+    if (widget.order.checkoutKey == null ||
+        (widget.order.userId == 'guest' &&
+            widget.order.guestAccessToken == null)) {
+      _qrStateNotifier.value = const _QrCardState(
+        isLoading: false,
+        error: 'ការបញ្ជាទិញនេះប្រើទម្រង់ចាស់។ សូមត្រឡប់ទៅកន្ត្រក ហើយចាប់ផ្ដើមការទូទាត់ថ្មី។',
+      );
+      return;
+    }
     if (!forceRegenerate &&
         _khqrPayload != null &&
         _khqrPayload!.isNotEmpty &&
@@ -224,12 +243,18 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         '/payments/bakong/generate',
         data: {
           'amount': _khrAmount,
+          'guestAccessToken': widget.order.guestAccessToken,
           'currency': 'KHR',
           'billNumber': widget.order.id,
           'storeLabel': 'Phum Yeung Restaurant',
         },
         cancelToken: cancelToken,
         options: Options(
+          headers: {
+            'Idempotency-Key': widget.order.checkoutKey,
+            if (widget.order.guestAccessToken != null)
+              'X-Order-Access-Token': widget.order.guestAccessToken,
+          },
           connectTimeout: const Duration(seconds: 8),
           receiveTimeout: const Duration(seconds: 15),
         ),
@@ -241,15 +266,31 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         final qr = data['qr']?.toString();
         final md5 = data['md5']?.toString();
 
-        if (qr != null && qr.isNotEmpty) {
+        if (qr != null &&
+            qr.isNotEmpty &&
+            md5 != null &&
+            RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(md5)) {
           final newAmount = (data['amount'] as num?)?.toInt() ?? _khrAmount;
           final decodedQr = await _decodeDataUri(data['qrImage']?.toString());
+          if (!mounted) return;
+          // Persist the checkout key and guest secret before showing a payable QR,
+          // so a restart can resume confirmation without creating another order.
+          await ref
+              .read(ordersProvider.notifier)
+              .addOrder(
+                widget.order.copyWith(
+                  khqrString: qr,
+                  khqrMd5: md5,
+                  paymentStatus: PaymentStatus.unpaid,
+                  serverConfirmed: false,
+                ),
+                isSyncedToServer: false,
+              );
           if (!mounted) return;
           _khqrPayload = qr;
           _khqrMd5 = md5;
           _khrAmount = newAmount;
-          _formattedKhrNotifier.value =
-              '${_khrFormatter.format(newAmount)} ៛';
+          _formattedKhrNotifier.value = '${_khrFormatter.format(newAmount)} ៛';
           _merchantNameNotifier.value =
               data['merchantName']?.toString() ?? 'Phum Yeung Restaurant';
           _secondsRemainingNotifier.value = 120;
@@ -273,18 +314,18 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) return;
       if (mounted) {
-        _qrStateNotifier.value = const _QrCardState(
+        _qrStateNotifier.value = _QrCardState(
           isLoading: false,
-          error:
-              'មិនអាចភ្ជាប់ទៅម៉ាស៊ីនបម្រើ Bakong បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុចព្យាយាមម្តងទៀត។',
+          error: e.response?.statusCode == 400 || e.response?.statusCode == 403
+              ? 'ការបញ្ជាទិញនេះមិនទាន់អាចបង្កើត QR បានទេ។ សូមត្រឡប់ទៅកន្ត្រក ហើយចាប់ផ្ដើមការទូទាត់ថ្មី។'
+              : 'មិនអាចភ្ជាប់ទៅម៉ាស៊ីនបម្រើដើម្បីបង្កើត QR បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត និងព្យាយាមម្ដងទៀត។',
         );
       }
     } catch (_) {
       if (mounted) {
         _qrStateNotifier.value = const _QrCardState(
           isLoading: false,
-          error:
-              'មិនអាចភ្ជាប់ទៅម៉ាស៊ីនបម្រើ Bakong បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុចព្យាយាមម្តងទៀត។',
+          error: 'មិនអាចភ្ជាប់ទៅម៉ាស៊ីនបម្រើ Bakong បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុចព្យាយាមម្តងទៀត។',
         );
       }
     }
@@ -370,6 +411,11 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         data: {'md5': _khqrMd5},
         cancelToken: cancelToken,
         options: Options(
+          headers: {
+            'Idempotency-Key': widget.order.checkoutKey,
+            if (widget.order.guestAccessToken != null)
+              'X-Order-Access-Token': widget.order.guestAccessToken,
+          },
           connectTimeout: const Duration(seconds: 8),
           receiveTimeout: const Duration(seconds: 12),
         ),
@@ -390,16 +436,8 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
           return false;
         }
 
-        final nestedData = resData['data'];
-        final hasHash = nestedData is Map && nestedData['hash'] != null;
-        final isPaid = resData['isPaid'] == true ||
-            resData['success'] == true ||
-            resData['responseCode'] == 0 ||
-            hasHash;
-
-        if (isPaid) {
-          await _completeAndSubmitOrder();
-          return true;
+        if (resData['isPaid'] == true) {
+          return await _completeAndSubmitOrder();
         }
       }
 
@@ -444,12 +482,10 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     }
   }
 
-  Future<void> _completeAndSubmitOrder() async {
+  Future<bool> _completeAndSubmitOrder() async {
     if (_isPaidNotifier.value || _isSubmittingOrderNotifier.value || !mounted) {
-      return;
+      return false;
     }
-    _isPaidNotifier.value = true;
-    _isAutoPollingNotifier.value = false;
     _isSubmittingOrderNotifier.value = true;
     _countdownTimer?.cancel();
     _stopAutoPolling();
@@ -479,16 +515,6 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
       );
       return;
     }
-
-    if (!mounted) return;
-    _isSubmittingOrderNotifier.value = false;
-
-    _showToast(
-      'ការទូទាត់តាម Bakong KHQR ទទួលបានជោគជ័យ!',
-      backgroundColor: const Color(0xFF16A34A),
-    );
-
-    context.go('/order-success/${finalOrder.id}');
   }
 
   @override
@@ -540,8 +566,9 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                     ),
                     decoration: const BoxDecoration(
                       color: _khqrRed,
-                      borderRadius:
-                          BorderRadius.vertical(top: Radius.circular(23)),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(23),
+                      ),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1221,8 +1248,7 @@ class _AutoCheckToggleCard extends StatelessWidget {
               Switch.adaptive(
                 value: isAutoPolling,
                 activeTrackColor: _KhqrPaymentScreenState._coralOrange,
-                onChanged:
-                    (isPaid || isExpired || !qrReady) ? null : onToggle,
+                onChanged: (isPaid || isExpired || !qrReady) ? null : onToggle,
               ),
             ],
           ),
@@ -1294,10 +1320,9 @@ class _VerifyBottomBar extends StatelessWidget {
                       borderRadius: BorderRadius.circular(30),
                     ),
                   ),
-                  onPressed:
-                      (isVerifying || isSubmitting || isPaid || !qrReady)
-                          ? null
-                          : onVerify,
+                  onPressed: (isVerifying || isSubmitting || isPaid || !qrReady)
+                      ? null
+                      : onVerify,
                   child: (isVerifying || isSubmitting)
                       ? const SizedBox(
                           width: 22,

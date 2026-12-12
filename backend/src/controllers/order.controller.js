@@ -28,6 +28,8 @@ export async function createOrder(req, res, next) {
   try {
     const db = req.app.locals.getDb();
     const body = req.body || {};
+    const identity = checkoutIdentity(req);
+    const orderId = checkoutOrderId(req, identity);
     const rawItems = Array.isArray(body.items) ? body.items : [];
 
     if (rawItems.length === 0 || rawItems.length > 50) {
@@ -51,11 +53,8 @@ export async function createOrder(req, res, next) {
       }
 
       const qty = Number(item?.quantity);
-      if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
-        return res.status(400).json({
-          success: false,
-          message: 'ចំនួនមុខម្ហូបត្រូវជាលេខគត់ចន្លោះពី ១ ដល់ ៥០',
-        });
+      if (!id || id.includes('/') || id.length > 128 || !Number.isInteger(qty) || qty < 1 || qty > 50) {
+        throw orderError(400, 'Invalid dish or quantity (1–50 required)');
       }
 
       if (!requestedQtyByDish.has(dishId)) {
@@ -63,7 +62,7 @@ export async function createOrder(req, res, next) {
       }
       requestedQtyByDish.set(dishId, (requestedQtyByDish.get(dishId) || 0) + qty);
     }
-
+    const items = [...quantities].sort(([a], [b]) => a.localeCompare(b));
     const orderType = body.orderType === 'pickup' ? 'pickup' : 'delivery';
     const shippingOptionId = String(body.shippingOptionId || '').trim().toLowerCase();
     const deliveryFee = resolveDeliveryFee(orderType, shippingOptionId);
@@ -277,73 +276,25 @@ export async function createOrder(req, res, next) {
 
 export async function getMyOrders(req, res, next) {
   try {
-    const db = req.app.locals.getDb();
-    const userId = req.user?.id;
-    if (!userId) {
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
-    }
-
-    const snap = await db
-      .collection('orders')
-      .where('customer_id', '==', userId)
-      .get();
-
-    // Sort in Node.js to avoid requiring manual Firestore composite indexes
-    const orders = snap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .sort((a, b) =>
-        String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
-      );
-
+    const snap = await req.app.locals.getDb().collection('orders').where('customer_id', '==', req.user.id).get();
+    const orders = snap.docs.map((doc) => publicOrder({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     return res.status(200).json({ data: orders });
-  } catch (err) {
-    return next(err);
-  }
+  } catch (error) { return next(error); }
 }
 
 export async function getOrderById(req, res, next) {
   try {
     const db = req.app.locals.getDb();
     const id = String(req.params.id || '').trim().slice(0, 64);
-
-    let foundDoc = null;
-    const doc = await db.collection('orders').doc(id).get();
-    if (doc.exists) {
-      foundDoc = { id: doc.id, ...doc.data() };
-    } else {
-      const snap = await db
-        .collection('orders')
-        .where('orderId', '==', id)
-        .limit(1)
-        .get();
-
-      if (!snap.empty) {
-        const found = snap.docs[0];
-        foundDoc = { id: found.id, ...found.data() };
-      }
+    let snap = await db.collection('orders').doc(id).get();
+    if (!snap.exists) {
+      const query = await db.collection('orders').where('orderId', '==', id).limit(1).get();
+      snap = query.docs[0];
     }
-
-    if (!foundDoc) {
-      return res.status(404).json({
-        success: false,
-        message: 'រកមិនឃើញការកុម្ម៉ង់នេះទេ',
-      });
-    }
-
-    // Enforce ownership (IDOR protection) for customer-owned orders
-    if (
-      foundDoc.customer_id &&
-      foundDoc.customer_id !== 'guest' &&
-      req.user?.id !== foundDoc.customer_id
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: 'អ្នកមិនមានសិទ្ធិមើលវិក្កយបត្រនេះទេ',
-      });
-    }
-
-    return res.status(200).json({ data: foundDoc });
-  } catch (err) {
-    return next(err);
-  }
+    if (!snap?.exists) throw orderError(404, 'Order not found');
+    const order = { id: snap.id, ...snap.data() };
+    if (!canAccessOrder(order, req)) throw orderError(403, 'You do not have permission to view this order');
+    return res.status(200).json({ data: publicOrder(order) });
+  } catch (error) { return next(error); }
 }
