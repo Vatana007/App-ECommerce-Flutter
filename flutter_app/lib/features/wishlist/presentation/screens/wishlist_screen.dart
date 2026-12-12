@@ -51,14 +51,22 @@ class WishlistScreen extends ConsumerWidget {
       return;
     }
     final cartNotifier = ref.read(cartProvider.notifier);
+    int addedCount = 0;
     for (final product in available) {
-      cartNotifier.addToCart(product);
+      if (cartNotifier.addToCart(product) == null) {
+        addedCount++;
+      }
     }
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('បានបន្ថែម ${available.length} មុខទៅក្នុងកន្ត្រកទំនិញ!'),
-        backgroundColor: AppTheme.primaryColor,
+        content: Text(
+          addedCount > 0
+              ? 'បានបន្ថែម $addedCount មុខទៅក្នុងកន្ត្រកទំនិញ!'
+              : 'មុខម្ហូបក្នុងកន្ត្រកគ្រប់ចំនួនស្តុកហើយ',
+        ),
+        backgroundColor:
+            addedCount > 0 ? AppTheme.primaryColor : const Color(0xFFDC2626),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -198,14 +206,19 @@ class WishlistScreen extends ConsumerWidget {
                             ? null
                             : () {
                                 HapticFeedback.lightImpact();
-                                ref.read(cartProvider.notifier).addToCart(product);
+                                final err = ref
+                                    .read(cartProvider.notifier)
+                                    .addToCart(product);
                                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'បានបន្ថែម ${product.displayName} ទៅក្នុងកន្ត្រក',
+                                      err ??
+                                          'បានបន្ថែម ${product.displayName} ទៅក្នុងកន្ត្រក',
                                     ),
-                                    backgroundColor: AppTheme.primaryColor,
+                                    backgroundColor: err != null
+                                        ? const Color(0xFFDC2626)
+                                        : AppTheme.primaryColor,
                                     duration: const Duration(seconds: 1),
                                   ),
                                 );

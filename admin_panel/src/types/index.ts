@@ -11,6 +11,19 @@ export interface AdminUser {
   status: 'active' | 'invited' | 'suspended';
 }
 
+export interface CustomerAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  avatar?: string | null;
+  isVerified: boolean;
+  ordersCount: number;
+  totalSpent: number;
+  createdAt: string | null;
+}
+
 export interface AuthSession {
   expiresAt: number;
   csrfToken?: string;

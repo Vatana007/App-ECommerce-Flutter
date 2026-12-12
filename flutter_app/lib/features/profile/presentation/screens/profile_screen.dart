@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:isolate';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,14 +50,6 @@ class ProfileScreen extends ConsumerWidget {
                     customerAuth: customerAuth,
                     onLoginTap: () => context.push('/auth?mode=login'),
                     onRegisterTap: () => context.push('/auth?mode=register'),
-                    onEditTap: user == null
-                        ? null
-                        : () => _showEditContactSheet(
-                              context,
-                              ref,
-                              initialPhone: user.phone,
-                              initialAddress: user.address,
-                            ),
                   ),
                   const SizedBox(height: 16),
 
@@ -382,13 +374,11 @@ class _ProfileHeaderCard extends StatelessWidget {
   final CustomerAuthState customerAuth;
   final VoidCallback onLoginTap;
   final VoidCallback onRegisterTap;
-  final VoidCallback? onEditTap;
 
   const _ProfileHeaderCard({
     required this.customerAuth,
     required this.onLoginTap,
     required this.onRegisterTap,
-    this.onEditTap,
   });
 
   @override
@@ -634,24 +624,6 @@ class _ProfileHeaderCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (onEditTap != null)
-                          Material(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            shape: const CircleBorder(),
-                            child: InkWell(
-                              onTap: onEditTap,
-                              customBorder: const CircleBorder(),
-                              child: const SizedBox(
-                                width: 38,
-                                height: 38,
-                                child: Icon(
-                                  Icons.edit_rounded,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                              ),
-                            ),
-                          ),
                       ],
                     ),
             ),
@@ -682,11 +654,32 @@ class _ProfileAvatarButtonState extends ConsumerState<_ProfileAvatarButton> {
     super.dispose();
   }
 
-  String _resolveMimeType(String filename) {
-    final lower = filename.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    return 'image/jpeg';
+  String? _detectImageMimeType(Uint8List bytes) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return null;
   }
 
   Future<void> _pickAndUpload(ImageSource source) async {
@@ -706,7 +699,6 @@ class _ProfileAvatarButtonState extends ConsumerState<_ProfileAvatarButton> {
       if (!mounted) return;
 
       if (bytes.length > 250 * 1024) {
-        _isUploadingNotifier.value = false;
         _showToast(
           'ទំហំរូបភាពធំពេក សូមជ្រើសរូបភាពតូចជាង 250KB',
           isError: true,
@@ -714,9 +706,18 @@ class _ProfileAvatarButtonState extends ConsumerState<_ProfileAvatarButton> {
         return;
       }
 
-      final mime = _resolveMimeType(picked.name);
+      final mime = _detectImageMimeType(bytes);
+      if (mime == null) {
+        _showToast(
+          'ទម្រង់រូបភាពមិនត្រឹមត្រូវទេ (គាំទ្រតែ JPG, PNG, WebP)',
+          isError: true,
+        );
+        return;
+      }
+
+      // Use Flutter's web-safe compute() instead of Isolate.run() so Web doesn't throw UnsupportedError.
       final encoded = bytes.length >= 32768
-          ? await Isolate.run(() => base64Encode(bytes))
+          ? await compute(base64Encode, bytes)
           : base64Encode(bytes);
       if (!mounted) return;
 
@@ -725,7 +726,6 @@ class _ProfileAvatarButtonState extends ConsumerState<_ProfileAvatarButton> {
           .updateAvatar('data:$mime;base64,$encoded');
       if (!mounted) return;
 
-      _isUploadingNotifier.value = false;
       if (ok) {
         HapticFeedback.lightImpact();
         _showToast('បានប្តូររូបភាពប្រវត្តិរូបដោយជោគជ័យ!');
@@ -737,21 +737,46 @@ class _ProfileAvatarButtonState extends ConsumerState<_ProfileAvatarButton> {
         );
       }
     } on PlatformException {
-      if (!mounted) return;
-      _isUploadingNotifier.value = false;
-      _showToast('មិនមានសិទ្ធិចូលប្រើរូបភាព ឬកាមេរ៉ាទេ', isError: true);
+      if (mounted) {
+        _showToast('មិនមានសិទ្ធិចូលប្រើរូបភាព ឬកាមេរ៉ាទេ', isError: true);
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Avatar upload failed: $e');
+      if (mounted) {
+        _showToast('មិនអាចផ្ទុករូបភាពប្រវត្តិរូបបានទេ', isError: true);
+      }
+    } finally {
+      if (mounted) {
+        _isUploadingNotifier.value = false;
+      }
     }
   }
 
   Future<void> _removeAvatar() async {
     if (_isUploadingNotifier.value) return;
     _isUploadingNotifier.value = true;
-    final ok = await ref.read(customerAuthProvider.notifier).updateAvatar('');
-    if (!mounted) return;
-    _isUploadingNotifier.value = false;
-    if (ok) {
-      HapticFeedback.selectionClick();
-      _showToast('បានលុបរូបភាពប្រវត្តិរូបរួចរាល់');
+    try {
+      final ok = await ref.read(customerAuthProvider.notifier).updateAvatar('');
+      if (!mounted) return;
+      if (ok) {
+        HapticFeedback.selectionClick();
+        _showToast('បានលុបរូបភាពប្រវត្តិរូបរួចរាល់');
+      } else {
+        final err = ref.read(customerAuthProvider).errorMessage;
+        _showToast(
+          err ?? 'មិនអាចលុបរូបភាពប្រវត្តិរូបបានទេ',
+          isError: true,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Avatar remove failed: $e');
+      if (mounted) {
+        _showToast('មិនអាចលុបរូបភាពប្រវត្តិរូបបានទេ', isError: true);
+      }
+    } finally {
+      if (mounted) {
+        _isUploadingNotifier.value = false;
+      }
     }
   }
 

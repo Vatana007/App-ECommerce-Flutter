@@ -528,33 +528,92 @@ export async function updateAdminOrderStatus(req, res, next) {
     }
 
     const ref = db.collection('orders').doc(id);
-    const prevStatus = await db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      if (!snap.exists) throw orderError(404, 'Order not found');
-      const order = snap.data();
-      if (order.status === 'cancelled' && nextStatus !== 'cancelled') throw orderError(409, 'A cancelled order cannot be reopened');
-      if (order.status === 'completed' && nextStatus !== 'completed') throw orderError(409, 'A completed order cannot be reopened or restocked');
-      const restoreStock = nextStatus === 'cancelled' && order.stockReserved === true;
-      const items = restoreStock ? order.items || [] : [];
-      const dishRefs = items.map((item) => db.collection('dishes').doc(item.dishId));
-      const dishes = await Promise.all(dishRefs.map((dishRef) => transaction.get(dishRef)));
-      if (restoreStock) {
-        dishRefs.forEach((dishRef, index) => {
-          if (dishes[index].exists) transaction.update(dishRef, { stock: (Number(dishes[index].data().stock) || 0) + items[index].quantity });
-        });
+    const updatedAt = new Date().toISOString();
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        return { notFound: true };
       }
-      transaction.update(ref, { status: nextStatus, updatedAt: new Date().toISOString(), ...(restoreStock ? { stockReserved: false } : {}) });
-      return order.status;
+
+      const orderData = snap.data();
+      const prevStatus = orderData.status;
+      const shouldRestoreStock =
+        nextStatus === 'cancelled' &&
+        prevStatus !== 'cancelled' &&
+        orderData.stockDeducted === true &&
+        orderData.stockRestored !== true;
+
+      const dishRestores = [];
+      if (shouldRestoreStock && Array.isArray(orderData.items)) {
+        const restoreQtyByDish = new Map();
+        for (const item of orderData.items) {
+          const dishId = String(item?.dishId || item?.productId || '').trim();
+          const qty = Math.max(0, Math.round(Number(item?.quantity) || 0));
+          if (!dishId || qty <= 0) continue;
+          restoreQtyByDish.set(dishId, (restoreQtyByDish.get(dishId) || 0) + qty);
+        }
+
+        for (const [dishId, qty] of restoreQtyByDish.entries()) {
+          const dishRef = db.collection('dishes').doc(dishId);
+          const dishSnap = await tx.get(dishRef);
+          if (dishSnap.exists) {
+            const currentStock = Math.max(
+              0,
+              Math.round(Number(dishSnap.data().stock ?? 0)),
+            );
+            dishRestores.push({
+              ref: dishRef,
+              nextStock: currentStock + qty,
+            });
+          }
+        }
+      }
+
+      for (const restore of dishRestores) {
+        tx.set(
+          restore.ref,
+          { stock: restore.nextStock, updatedAt },
+          { merge: true },
+        );
+      }
+
+      tx.set(
+        ref,
+        {
+          status: nextStatus,
+          updatedAt,
+          ...(shouldRestoreStock ? { stockRestored: true } : {}),
+        },
+        { merge: true },
+      );
+
+      return {
+        notFound: false,
+        prevStatus,
+        restoredCount: dishRestores.length,
+        updatedData: { ...orderData, status: nextStatus, updatedAt },
+      };
     });
-    catalogCache.invalidate('dishes');
-    const updatedSnap = await ref.get();
+
+    if (txResult.notFound) {
+      return res.status(404).json({
+        success: false,
+        message: 'រកមិនឃើញការកុម្ម៉ង់នេះទេ',
+      });
+    }
+
+    if (txResult.restoredCount > 0) {
+      catalogCache.invalidate('dishes');
+    }
 
     await writeAuditLog(db, req, 'order.status', id, {
-      from: prevStatus,
+      from: txResult.prevStatus,
       to: nextStatus,
+      stockRestored: txResult.restoredCount > 0,
     });
 
-    return res.status(200).json({ data: normalizeOrder(updatedSnap) });
+    return res.status(200).json({ data: normalizeOrder({ id, ...txResult.updatedData }) });
   } catch (err) {
     return next(err);
   }
@@ -953,8 +1012,74 @@ export async function toggleAdminPromo(req, res, next) {
 }
 
 // ============================================================================
-// 6. REAL TEAM & RBAC USERS MANAGEMENT (Privilege Escalation Fixed)
+// 6. REAL CUSTOMERS, TEAM & RBAC USERS MANAGEMENT (Privilege Escalation Fixed)
 // ============================================================================
+
+function sanitizeCustomerAccount(id, data = {}, stats = { ordersCount: 0, totalSpent: 0 }) {
+  return {
+    id,
+    name: String(data.name || 'Customer').trim() || 'Customer',
+    email: String(data.email || '').trim().toLowerCase(),
+    phone: String(data.phone || '').trim(),
+    address: String(data.address || '').trim(),
+    avatar: typeof data.avatar === 'string' && data.avatar.trim() ? data.avatar.trim() : null,
+    isVerified: Boolean(data.isVerified),
+    ordersCount: stats.ordersCount,
+    totalSpent: Number(stats.totalSpent.toFixed(2)),
+    createdAt: data.createdAt || data.updatedAt || null,
+  };
+}
+
+export async function listAdminCustomers(req, res, next) {
+  try {
+    const db = req.app.locals.getDb();
+    const [customersSnap, ordersSnap] = await Promise.all([
+      db.collection('customers').get(),
+      db.collection('orders').get(),
+    ]);
+
+    const statsByCustomerId = new Map();
+    const statsByEmail = new Map();
+    const addStat = (map, key, total, status) => {
+      if (!key) return;
+      const cur = map.get(key) || { ordersCount: 0, totalSpent: 0 };
+      cur.ordersCount += 1;
+      if (status !== 'cancelled') {
+        cur.totalSpent += Number(total) || 0;
+      }
+      map.set(key, cur);
+    };
+
+    for (const orderDoc of ordersSnap.docs) {
+      const o = orderDoc.data() || {};
+      const customerId = String(o.customer_id || '').trim();
+      const email = String(o.email || '').trim().toLowerCase();
+      if (customerId && customerId !== 'guest') {
+        addStat(statsByCustomerId, customerId, o.total, o.status);
+      } else if (email) {
+        addStat(statsByEmail, email, o.total, o.status);
+      }
+    }
+
+    const customers = customersSnap.docs
+      .map((doc) => {
+        const d = doc.data() || {};
+        const email = String(d.email || '').trim().toLowerCase();
+        const stats =
+          statsByCustomerId.get(doc.id) ||
+          statsByEmail.get(email) || { ordersCount: 0, totalSpent: 0 };
+        return sanitizeCustomerAccount(doc.id, d, stats);
+      })
+      .sort((a, b) => {
+        const cmpDate = String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+        return cmpDate !== 0 ? cmpDate : a.name.localeCompare(b.name);
+      });
+
+    return res.status(200).json({ data: customers });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 export async function listAdminUsers(req, res, next) {
   try {

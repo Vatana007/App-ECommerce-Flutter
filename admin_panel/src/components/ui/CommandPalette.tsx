@@ -65,6 +65,14 @@ const COMMANDS: CommandItem[] = [
     icon: Tag,
   },
   {
+    id: 'customers',
+    label: 'Customer Accounts',
+    hint: 'View all registered customer accounts',
+    path: '/customers',
+    roles: ['super_admin', 'manager'],
+    icon: Users,
+  },
+  {
     id: 'users',
     label: 'Team & RBAC Roles',
     hint: 'Manage staff & permissions',

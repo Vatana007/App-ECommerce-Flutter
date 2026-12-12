@@ -74,7 +74,7 @@ class HomeScreen extends StatelessWidget {
 
                       // 4. Explore Categories Header + Pill Chips
                       _RefSectionHeader(
-                        title: 'ប្រភេទមុខម្ហូប',
+                        title: '',
                         actionLabel: 'មើលទាំងអស់',
                         onAction: () => context.go('/catalog'),
                       ),
@@ -1233,12 +1233,18 @@ class _ReferenceDishCard extends ConsumerWidget {
                       ? null
                       : () {
                           HapticFeedback.lightImpact();
-                          ref.read(cartProvider.notifier).addToCart(product);
+                          final err =
+                              ref.read(cartProvider.notifier).addToCart(product);
                           ScaffoldMessenger.of(context).hideCurrentSnackBar();
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
-                              backgroundColor: _kAccentOrange,
+                              content: Text(
+                                err ??
+                                    'បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក',
+                              ),
+                              backgroundColor: err != null
+                                  ? const Color(0xFFDC2626)
+                                  : _kAccentOrange,
                               duration: const Duration(seconds: 1),
                             ),
                           );

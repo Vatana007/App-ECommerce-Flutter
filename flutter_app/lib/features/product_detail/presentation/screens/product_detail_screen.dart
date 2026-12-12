@@ -642,8 +642,23 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                   product: product,
                   onAddToCart: (qty) {
                     HapticFeedback.lightImpact();
-                    cartNotifier.addToCart(product, quantity: qty);
-                    _showAddedToCartAlert(product, qty);
+                    final err = cartNotifier.addToCart(product, quantity: qty);
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          err ?? 'បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក',
+                        ),
+                        backgroundColor: err != null
+                            ? const Color(0xFFDC2626)
+                            : _kDetailOrange,
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),
@@ -996,12 +1011,17 @@ class _ProductStickyActionBar extends StatelessWidget {
                       ),
                       _QuantityCircleButton(
                         icon: Icons.add_rounded,
-                        backgroundColor: _kDetailOrange,
+                        backgroundColor:
+                            !product.isOutOfStock && quantity < product.stock
+                                ? _kDetailOrange
+                                : Colors.grey.shade300,
                         iconColor: Colors.white,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          quantityNotifier.value = quantity + 1;
-                        },
+                        onTap: !product.isOutOfStock && quantity < product.stock
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                quantityNotifier.value = quantity + 1;
+                              }
+                            : null,
                       ),
                     ],
                   ),

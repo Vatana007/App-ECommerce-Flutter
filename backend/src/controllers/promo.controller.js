@@ -1,3 +1,29 @@
+export async function listActivePromos(req, res, next) {
+  try {
+    const db = req.app.locals.getDb();
+    const promoSnap = await db.collection('promos').get();
+
+    const activePromos = promoSnap.docs
+      .map((doc) => {
+        const d = doc.data() || {};
+        return {
+          code: String(d.code || doc.id || '').trim().toUpperCase(),
+          discount_type: d.discount_type === 'fixed' ? 'fixed' : 'percentage',
+          rate: Number(d.rate) || 0,
+          minSubtotal: Number(d.minSubtotal) || 0,
+          active: d.active !== false,
+          description: String(d.description || '').trim(),
+        };
+      })
+      .filter((promo) => promo.code && promo.active)
+      .map(({ active: _active, ...publicPromo }) => publicPromo);
+
+    return res.status(200).json({ data: activePromos });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function validatePromo(req, res, next) {
   try {
     const db = req.app.locals.getDb();
@@ -40,6 +66,7 @@ export async function validatePromo(req, res, next) {
         code: cleanCode,
         discount_type: promo.discount_type || 'percentage',
         rate: Number(promo.rate) || 0,
+        minSubtotal,
       },
     });
   } catch (err) {

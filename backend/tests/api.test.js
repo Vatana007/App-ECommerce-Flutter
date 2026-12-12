@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { catalogCache } from '../src/utils/cache.js';
@@ -9,7 +10,108 @@ import { createMockFirestore } from './helpers/firestore.js';
 env.nodeEnv = 'test';
 env.smtpUser = '';
 env.smtpPass = '';
-env.bakongToken = '';
+
+function createMockFirestore(initialCollections = {}) {
+  const store = new Map();
+  for (const [name, docs] of Object.entries(initialCollections)) {
+    const colMap = new Map();
+    for (const [id, data] of Object.entries(docs)) {
+      colMap.set(id, { ...data });
+    }
+    store.set(name, colMap);
+  }
+
+  function ensureCollection(name) {
+    if (!store.has(name)) store.set(name, new Map());
+    return store.get(name);
+  }
+
+  function makeDocSnapshot(id, data) {
+    return {
+      id,
+      exists: data !== undefined,
+      data: () => (data ? { ...data } : undefined),
+      ref: null,
+    };
+  }
+
+  function makeDocRef(colName, id) {
+    return {
+      id,
+      async get() {
+        const col = ensureCollection(colName);
+        const snap = makeDocSnapshot(id, col.get(id));
+        snap.ref = this;
+        return snap;
+      },
+      async set(data, opts = {}) {
+        const col = ensureCollection(colName);
+        const prev = opts.merge ? col.get(id) || {} : {};
+        col.set(id, { ...prev, ...data });
+      },
+      async update(data) {
+        const col = ensureCollection(colName);
+        const prev = col.get(id) || {};
+        col.set(id, { ...prev, ...data });
+      },
+    };
+  }
+
+  function makeQuery(colName, filters = [], maxLimit = null) {
+    return {
+      where(field, op, value) {
+        return makeQuery(colName, [...filters, { field, op, value }], maxLimit);
+      },
+      limit(n) {
+        return makeQuery(colName, filters, n);
+      },
+      async get() {
+        const col = ensureCollection(colName);
+        let entries = [...col.entries()];
+        for (const f of filters) {
+          if (f.op === '==') {
+            entries = entries.filter(([, doc]) => doc[f.field] === f.value);
+          }
+        }
+        if (maxLimit !== null) {
+          entries = entries.slice(0, maxLimit);
+        }
+        const docs = entries.map(([id, data]) => {
+          const snap = makeDocSnapshot(id, data);
+          snap.ref = makeDocRef(colName, id);
+          return snap;
+        });
+        return { empty: docs.length === 0, docs };
+      },
+    };
+  }
+
+  let autoIdCounter = 1;
+  return {
+    collection(name) {
+      return {
+        ...makeQuery(name),
+        doc(id) {
+          return makeDocRef(name, id);
+        },
+        async add(data) {
+          const id = `auto_${autoIdCounter++}`;
+          const ref = makeDocRef(name, id);
+          await ref.set(data);
+          return ref;
+        },
+      };
+    },
+    async runTransaction(fn) {
+      const tx = {
+        get: (ref) => ref.get(),
+        set: (ref, data, opts) => ref.set(data, opts),
+        update: (ref, data) => ref.update(data),
+      };
+      return fn(tx);
+    },
+  };
+}
 
 test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
   catalogCache.invalidate();
@@ -45,6 +147,13 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         rate: 10,
         minSubtotal: 0,
         active: true,
+      },
+      PAUSED20: {
+        code: 'PAUSED20',
+        discount_type: 'percentage',
+        rate: 20,
+        minSubtotal: 0,
+        active: false,
       },
     },
   });
@@ -153,7 +262,15 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     });
     assert.equal(badAvatarRes.status, 400);
 
-    // 4. Promo Validation
+    // 4. Promo List & Validation
+    const activePromosRes = await fetch(`${baseUrl}/promos`);
+    assert.equal(activePromosRes.status, 200);
+    const activePromosJson = await activePromosRes.json();
+    assert.deepEqual(
+      activePromosJson.data.map((p) => p.code),
+      ['PHUM10'],
+    );
+
     const promoRes = await fetch(`${baseUrl}/promos/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -306,7 +423,81 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
 
     const singleDishRes = await fetch(`${baseUrl}/dishes/dish_1`);
     assert.equal(singleDishRes.status, 200);
-    assert.equal((await singleDishRes.json()).data.id, 'dish_1');
+    const singleDishJson = await singleDishRes.json();
+    assert.equal(singleDishJson.data.id, 'dish_1');
+    // Started at 10, three orders of qty=2 each => 4 remaining
+    assert.equal(singleDishJson.data.stock, 4);
+
+    // 7b. Reject order when requested quantity exceeds remaining stock (4)
+    const overStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 5 }],
+      }),
+    });
+    assert.equal(overStockRes.status, 409);
+
+    // Reject duplicate dish lines whose combined quantity exceeds remaining stock (3 + 2 > 4)
+    const dupOverStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [
+          { dishId: 'dish_1', quantity: 3 },
+          { dishId: 'dish_1', quantity: 2 },
+        ],
+      }),
+    });
+    assert.equal(dupOverStockRes.status, 409);
+
+    // Buy exact remaining 4 => succeeds and leaves stock=0
+    const buyLastRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 4 }],
+      }),
+    });
+    assert.equal(buyLastRes.status, 201);
+
+    const depletedDishRes = await fetch(`${baseUrl}/dishes/dish_1`);
+    assert.equal(depletedDishRes.status, 200);
+    assert.equal((await depletedDishRes.json()).data.stock, 0);
+
+    // Buying when stock === 0 must be rejected with 409
+    const outOfStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 1 }],
+      }),
+    });
+    assert.equal(outOfStockRes.status, 409);
 
     const checkMd5Res = await fetch(`${baseUrl}/payments/bakong/check-md5`, {
       method: 'POST',
@@ -346,6 +537,157 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       body: JSON.stringify({ email: 'lockout@example.com', code: realOtp2 }),
     });
     assert.equal(afterLockoutRes.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/promos returns empty list when all admin promos are paused', async () => {
+  const pausedDb = createMockFirestore({
+    promos: {
+      PHUM10: {
+        code: 'PHUM10',
+        discount_type: 'percentage',
+        rate: 10,
+        minSubtotal: 0,
+        active: false,
+      },
+      KHMER20: {
+        code: 'KHMER20',
+        discount_type: 'percentage',
+        rate: 20,
+        minSubtotal: 5,
+        active: false,
+      },
+    },
+  });
+
+  const app = createApp({ dbProvider: () => pausedDb });
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/promos`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual(json.data, []);
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/admin/customers returns sanitized customer accounts with order totals and enforces RBAC', async () => {
+  const passwordHash = await bcrypt.hash('Password123!', 4);
+  const db = createMockFirestore({
+    admin_users: {
+      mgr_1: {
+        id: 'mgr_1',
+        name: 'Manager User',
+        email: 'mgr@phumyeung.kh',
+        role: 'manager',
+        status: 'active',
+        tokenVersion: 1,
+        passwordHash,
+      },
+      staff_1: {
+        id: 'staff_1',
+        name: 'Staff User',
+        email: 'staff@phumyeung.kh',
+        role: 'staff',
+        status: 'active',
+        tokenVersion: 1,
+        passwordHash,
+      },
+    },
+    customers: {
+      cust_1: {
+        name: 'Sokha Chan',
+        email: 'sokha@example.com',
+        phone: '012345678',
+        address: 'Phnom Penh',
+        isVerified: true,
+        passwordHash: 'secret_hash_must_never_leak',
+        otpCode: '999999',
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+      cust_2: {
+        name: 'Dara Kim',
+        email: 'dara@example.com',
+        phone: '',
+        address: '',
+        isVerified: false,
+        passwordHash: 'secret_hash_2',
+        createdAt: '2026-12-11T10:00:00.000Z',
+      },
+    },
+    orders: {
+      ord_1: {
+        orderId: 'ord_1',
+        customer_id: 'cust_1',
+        total: 12.5,
+        status: 'completed',
+      },
+      ord_2: {
+        orderId: 'ord_2',
+        customer_id: 'cust_1',
+        total: 5.0,
+        status: 'cancelled',
+      },
+    },
+  });
+
+  const app = createApp({ dbProvider: () => db });
+  const server = app.listen(0);
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    // 1. Unauthenticated must be rejected
+    const unauthRes = await fetch(`${baseUrl}/admin/customers`);
+    assert.equal(unauthRes.status, 401);
+
+    // Helper to login and build Cookie + CSRF headers
+    const loginAdmin = async (email) => {
+      const loginRes = await fetch(`${baseUrl}/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'Password123!' }),
+      });
+      assert.equal(loginRes.status, 200);
+      const setCookies = loginRes.headers.getSetCookie
+        ? loginRes.headers.getSetCookie()
+        : [loginRes.headers.get('set-cookie')].filter(Boolean);
+      const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
+      const body = await loginRes.json();
+      return {
+        Cookie: cookieHeader,
+        'X-CSRF-Token': body.data.csrfToken,
+      };
+    };
+
+    // 2. Staff role must be forbidden (403)
+    const staffHeaders = await loginAdmin('staff@phumyeung.kh');
+    const staffRes = await fetch(`${baseUrl}/admin/customers`, { headers: staffHeaders });
+    assert.equal(staffRes.status, 403);
+
+    // 3. Manager role can list all customer accounts cleanly sanitized
+    const mgrHeaders = await loginAdmin('mgr@phumyeung.kh');
+    const res = await fetch(`${baseUrl}/admin/customers`, { headers: mgrHeaders });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.data.length, 2);
+
+    // Sorted newest first: cust_2 then cust_1
+    assert.equal(json.data[0].id, 'cust_2');
+    assert.equal(json.data[0].isVerified, false);
+    assert.equal(json.data[0].passwordHash, undefined);
+
+    assert.equal(json.data[1].id, 'cust_1');
+    assert.equal(json.data[1].email, 'sokha@example.com');
+    assert.equal(json.data[1].ordersCount, 2);
+    assert.equal(json.data[1].totalSpent, 12.5);
+    assert.equal(json.data[1].passwordHash, undefined);
+    assert.equal(json.data[1].otpCode, undefined);
   } finally {
     server.close();
   }

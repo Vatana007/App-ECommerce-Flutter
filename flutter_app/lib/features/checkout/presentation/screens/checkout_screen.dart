@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_app/shared/models/money.dart';
 import 'package:flutter_app/shared/widgets/app_back_button.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
+import 'package:flutter_app/features/catalog/presentation/providers/catalog_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
 import 'package:flutter_app/features/checkout/presentation/providers/checkout_provider.dart';
@@ -241,6 +242,11 @@ class CheckoutScreen extends ConsumerWidget {
               discount: discount,
               finalTotal: finalTotal,
               onValidationError: (msg) => _showValidationError(context, msg),
+              onEditAddress: () => _showEditAddressSheet(
+                context,
+                ref,
+                checkoutState.address,
+              ),
             ),
     );
   }
@@ -347,88 +353,114 @@ class _CheckoutAddressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: CheckoutScreen._borderColor),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+    final hasContact =
+        address.name.trim().isNotEmpty && address.phone.trim().isNotEmpty;
+    final hasDeliveryLocation = isPickup ||
+        (address.city.trim().isNotEmpty && address.street.trim().isNotEmpty);
+    final isComplete = hasContact && hasDeliveryLocation;
+
+    return InkWell(
+      onTap: onEdit,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isComplete
+                ? CheckoutScreen._borderColor
+                : CheckoutScreen._coralOrange.withValues(alpha: 0.45),
           ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: Color(0xFFFFF4ED),
-              shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.025),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
-            child: Icon(
-              isPickup ? Icons.person_pin_circle_rounded : Icons.location_on_rounded,
-              color: CheckoutScreen._coralOrange,
-              size: 22,
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFF4ED),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                isPickup
+                    ? Icons.person_pin_circle_rounded
+                    : Icons.location_on_rounded,
+                color: CheckoutScreen._coralOrange,
+                size: 22,
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${address.name}  •  ${address.phone}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
-                    color: CheckoutScreen._textDark,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isPickup
-                      ? 'មកទទួលនៅហាង Phum Yeung Restaurant'
-                      : '${address.street}, ${address.city}',
-                  style: const TextStyle(
-                    color: CheckoutScreen._textMuted,
-                    fontSize: 12.5,
-                    height: 1.35,
-                  ),
-                ),
-                if (address.note != null && address.note!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    'ចំណាំ៖ ${address.note}',
-                    style: const TextStyle(
-                      color: CheckoutScreen._coralOrange,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
+                    hasContact
+                        ? '${address.name}  •  ${address.phone}'
+                        : 'សូមបញ្ចូលព័ត៌មានអ្នកទទួល',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      color: hasContact
+                          ? CheckoutScreen._textDark
+                          : CheckoutScreen._coralOrange,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isPickup
+                        ? 'មកទទួលនៅហាង Phum Yeung Restaurant'
+                        : (address.street.trim().isNotEmpty &&
+                                address.city.trim().isNotEmpty
+                            ? '${address.street}, ${address.city}'
+                            : 'ចុចទីនេះដើម្បីបំពេញអាសយដ្ឋានដឹកជញ្ជូន'),
+                    style: const TextStyle(
+                      color: CheckoutScreen._textMuted,
+                      fontSize: 12.5,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (address.note != null &&
+                      address.note!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'ចំណាំ៖ ${address.note}',
+                      style: const TextStyle(
+                        color: CheckoutScreen._coralOrange,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          TextButton(
-            onPressed: onEdit,
-            style: TextButton.styleFrom(
-              foregroundColor: CheckoutScreen._coralOrange,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            TextButton(
+              onPressed: onEdit,
+              style: TextButton.styleFrom(
+                foregroundColor: CheckoutScreen._coralOrange,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                isComplete ? 'កែប្រែ' : 'បញ្ចូល',
+                style:
+                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
             ),
-            child: const Text(
-              'កែប្រែ',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -622,7 +654,7 @@ class _CheckoutPaymentMethodCard extends StatelessWidget {
   }
 }
 
-class _CheckoutStickyBottomBar extends StatelessWidget {
+class _CheckoutStickyBottomBar extends ConsumerStatefulWidget {
   final CartState cartState;
   final CheckoutState checkoutState;
   final CheckoutNotifier checkoutNotifier;
@@ -630,6 +662,7 @@ class _CheckoutStickyBottomBar extends StatelessWidget {
   final double discount;
   final double finalTotal;
   final ValueChanged<String> onValidationError;
+  final VoidCallback onEditAddress;
 
   const _CheckoutStickyBottomBar({
     required this.cartState,
@@ -639,11 +672,107 @@ class _CheckoutStickyBottomBar extends StatelessWidget {
     required this.discount,
     required this.finalTotal,
     required this.onValidationError,
+    required this.onEditAddress,
   });
 
   @override
+  ConsumerState<_CheckoutStickyBottomBar> createState() =>
+      _CheckoutStickyBottomBarState();
+}
+
+class _CheckoutStickyBottomBarState
+    extends ConsumerState<_CheckoutStickyBottomBar> {
+  final ValueNotifier<bool> _isCheckingStockNotifier = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _isCheckingStockNotifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleProceedToPayment() async {
+    if (widget.checkoutState.isSubmitting || _isCheckingStockNotifier.value) {
+      return;
+    }
+
+    final addr = widget.checkoutState.address;
+    final phoneDigits = addr.phone.replaceAll(RegExp(r'\D'), '');
+    final isPickup = widget.checkoutState.shippingOption.id == 'pickup';
+
+    if (addr.name.trim().length < 2) {
+      widget.onValidationError('សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
+      widget.onEditAddress();
+      return;
+    }
+    if (phoneDigits.length < 8) {
+      widget.onValidationError('សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
+      widget.onEditAddress();
+      return;
+    }
+    if (!isPickup && addr.city.trim().isEmpty) {
+      widget.onValidationError('សូមជ្រើសរើសរាជធានី ឬខេត្ត');
+      widget.onEditAddress();
+      return;
+    }
+    if (!isPickup && addr.street.trim().length < 3) {
+      widget.onValidationError('សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
+      widget.onEditAddress();
+      return;
+    }
+
+    final cartNotifier = ref.read(cartProvider.notifier);
+    final localStockErr = cartNotifier.validateStock();
+    if (localStockErr != null) {
+      widget.onValidationError(localStockErr);
+      return;
+    }
+
+    _isCheckingStockNotifier.value = true;
+    try {
+      ref.read(catalogRepositoryProvider).clearCache();
+      final freshProducts = await ref.refresh(allProductsProvider.future);
+      cartNotifier.syncProductStocks(freshProducts);
+    } catch (_) {
+      // Proceed with latest known local stock if network refresh fails.
+    } finally {
+      if (mounted) {
+        _isCheckingStockNotifier.value = false;
+      }
+    }
+
+    if (!mounted) return;
+
+    final liveStockErr = cartNotifier.validateStock();
+    if (liveStockErr != null) {
+      widget.onValidationError(liveStockErr);
+      return;
+    }
+
+    final latestCart = ref.read(cartProvider);
+    final orderItems = latestCart.itemList
+        .map((item) => OrderItemEntity(
+              productId: item.product.id,
+              name: item.product.name,
+              price: item.product.price,
+              image: item.product.primaryImage,
+              quantity: item.quantity,
+              subtotal: item.subtotal,
+            ))
+        .toList();
+
+    final draftOrder = widget.checkoutNotifier.prepareKhqrDraftOrder(
+      items: orderItems,
+      subtotal: latestCart.subtotal,
+      discount: latestCart.discountAmount,
+      promoCode: latestCart.promoCode,
+    );
+
+    context.push('/khqr-payment', extra: draftOrder);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final formattedTotal = finalTotal.toStringAsFixed(2);
+    final formattedTotal = widget.finalTotal.toStringAsFixed(2);
 
     return Container(
       decoration: BoxDecoration(
@@ -664,69 +793,47 @@ class _CheckoutStickyBottomBar extends StatelessWidget {
           child: SizedBox(
             width: double.infinity,
             height: 52,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: CheckoutScreen._coralOrange,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-              ),
-              onPressed: checkoutState.isSubmitting
-                  ? null
-                  : () {
-                      final addr = checkoutState.address;
-                      final phoneDigits = addr.phone.replaceAll(RegExp(r'\D'), '');
-                      final isPickup = checkoutState.shippingOption.id == 'pickup';
-
-                      if (addr.name.trim().length < 2) {
-                        onValidationError('សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
-                        return;
-                      }
-                      if (phoneDigits.length < 8) {
-                        onValidationError('សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
-                        return;
-                      }
-                      if (!isPickup && addr.street.trim().length < 3) {
-                        onValidationError('សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
-                        return;
-                      }
-
-                      final orderItems = cartState.itemList
-                          .map((item) => OrderItemEntity(
-                                productId: item.product.id,
-                                name: item.product.name,
-                                price: item.product.price,
-                                image: item.product.primaryImage,
-                                quantity: item.quantity,
-                                subtotal: item.subtotal,
-                              ))
-                          .toList();
-
-                      final draftOrder = checkoutNotifier.prepareKhqrDraftOrder(
-                        items: orderItems,
-                        subtotal: subtotal,
-                        discount: discount,
-                        promoCode: cartState.promoCode,
-                      );
-
-                      context.push('/khqr-payment', extra: draftOrder);
-                    },
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.qr_code_2_rounded, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'បន្តទៅទូទាត់ Bakong KHQR  •  \$$formattedTotal',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _isCheckingStockNotifier,
+              builder: (_, isCheckingStock, _) {
+                return ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: CheckoutScreen._coralOrange,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
-                ],
-              ),
+                  onPressed:
+                      widget.checkoutState.isSubmitting || isCheckingStock
+                          ? null
+                          : _handleProceedToPayment,
+                  child: isCheckingStock
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.3,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.qr_code_2_rounded, size: 20),
+                            const SizedBox(width: 8),
+                            Text(
+                              'បន្តទៅទូទាត់ Bakong KHQR  •  \$$formattedTotal',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                );
+              },
             ),
           ),
         ),
@@ -910,7 +1017,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _streetCtrl;
   late final TextEditingController _noteCtrl;
-  late String _selectedCity;
+  String? _selectedCity;
   late List<String> _cityOptions;
 
   @override
@@ -920,13 +1027,11 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
     _phoneCtrl = TextEditingController(text: widget.current.phone);
     _streetCtrl = TextEditingController(text: widget.current.street);
     _noteCtrl = TextEditingController(text: widget.current.note ?? '');
-    final initialCity = widget.current.city.trim().isNotEmpty
-        ? widget.current.city.trim()
-        : _cities.first;
-    _selectedCity = initialCity;
-    _cityOptions = _cities.contains(initialCity)
+    final initialCity = widget.current.city.trim();
+    _selectedCity = initialCity.isNotEmpty ? initialCity : null;
+    _cityOptions = _selectedCity == null || _cities.contains(_selectedCity)
         ? _cities
-        : [initialCity, ..._cities];
+        : [_selectedCity!, ..._cities];
   }
 
   @override
@@ -1005,6 +1110,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _nameCtrl,
+                autofillHints: const <String>[],
                 decoration: _fieldDecoration('ឈ្មោះអ្នកទទួល', Icons.person_outline),
                 validator: (value) {
                   if (value == null || value.trim().length < 2) {
@@ -1016,6 +1122,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _phoneCtrl,
+                autofillHints: const <String>[],
                 keyboardType: TextInputType.phone,
                 decoration: _fieldDecoration('លេខទូរស័ព្ទ', Icons.phone_outlined),
                 validator: (value) {
@@ -1029,6 +1136,10 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _selectedCity,
+                hint: const Text(
+                  'ជ្រើសរើសរាជធានី / ខេត្ត',
+                  style: TextStyle(fontSize: 14, color: _textMuted),
+                ),
                 decoration: _fieldDecoration('រាជធានី / ខេត្ត', Icons.location_city_outlined),
                 items: _cityOptions
                     .map(
@@ -1039,7 +1150,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
                     )
                     .toList(),
                 onChanged: (val) {
-                  if (val != null) setState(() => _selectedCity = val);
+                  setState(() => _selectedCity = val);
                 },
                 validator: (val) =>
                     (val == null || val.trim().isEmpty) ? 'សូមជ្រើសរើសរាជធានី ឬខេត្ត' : null,
@@ -1047,6 +1158,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _streetCtrl,
+                autofillHints: const <String>[],
                 decoration: _fieldDecoration('ផ្ទះលេខ / ផ្លូវ / សង្កាត់', Icons.home_outlined),
                 validator: (value) {
                   if (value == null || value.trim().length < 3) {
@@ -1058,6 +1170,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _noteCtrl,
+                autofillHints: const <String>[],
                 decoration: _fieldDecoration(
                   'ចំណាំបន្ថែមសម្រាប់អ្នកដឹកជញ្ជូន (ស្រេចចិត្ត)',
                   Icons.note_alt_outlined,
@@ -1082,7 +1195,7 @@ class _EditAddressSheetState extends State<_EditAddressSheet> {
                       ShippingAddress(
                         name: _nameCtrl.text.trim(),
                         phone: _phoneCtrl.text.trim(),
-                        city: _selectedCity,
+                        city: (_selectedCity ?? '').trim(),
                         street: _streetCtrl.text.trim(),
                         note: _noteCtrl.text.trim().isEmpty
                             ? null

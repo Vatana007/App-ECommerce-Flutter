@@ -826,7 +826,9 @@ class _ShippingAndPaymentCard extends StatelessWidget {
           if (order.discount > 0) ...[
             const SizedBox(height: 10),
             _OrderInfoRow(
-              label: 'បញ្ចុះតម្លៃ',
+              label: order.promoCode != null && order.promoCode!.isNotEmpty
+                  ? 'បញ្ចុះតម្លៃ (${order.promoCode})'
+                  : 'បញ្ចុះតម្លៃ',
               value: '-\$${order.discount.toStringAsFixed(2)}',
               valueColor: const Color(0xFF16A34A),
             ),

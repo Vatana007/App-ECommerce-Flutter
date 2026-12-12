@@ -42,12 +42,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     _promoController.text = cleanCode;
     _isApplyingPromoNotifier.value = true;
 
-    final success =
+    final errorMessage =
         await ref.read(cartProvider.notifier).applyPromoCode(cleanCode);
     if (!mounted) return;
     _isApplyingPromoNotifier.value = false;
 
     final appliedCode = ref.read(cartProvider).promoCode;
+    final success = errorMessage == null;
     FocusScope.of(context).unfocus();
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -55,7 +56,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         content: Text(
           success
               ? 'អនុវត្តកូដបញ្ចុះតម្លៃ ${appliedCode ?? cleanCode} បានជោគជ័យ!'
-              : 'កូដមិនត្រឹមត្រូវទេ (សាកល្បង PHUM10 ឬ KHMER20)',
+              : errorMessage,
         ),
         backgroundColor: success ? _successGreen : const Color(0xFFDC2626),
         behavior: SnackBarBehavior.floating,
@@ -105,10 +106,37 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
+  void _clearInactivePromo(List<ActivePromo> promos) {
+    final currentCode = ref.read(cartProvider).promoCode;
+    if (currentCode == null) return;
+    final cleanCurrent = currentCode.trim().toUpperCase();
+    final stillActive = promos.any((p) => p.code == cleanCurrent);
+    if (stillActive) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(cartProvider).promoCode != null) {
+        ref.read(cartProvider.notifier).removePromoCode();
+        _promoController.clear();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cartState = ref.watch(cartProvider);
     final cartNotifier = ref.read(cartProvider.notifier);
+    final activePromosAsync = ref.watch(activePromosProvider);
+    final hasActivePromos = activePromosAsync.asData?.value.isNotEmpty ?? false;
+
+    ref.listen<AsyncValue<List<ActivePromo>>>(activePromosProvider, (_, next) {
+      if (!next.hasValue) return;
+      _clearInactivePromo(next.value ?? const <ActivePromo>[]);
+    });
+
+    if (activePromosAsync.hasValue && cartState.promoCode != null) {
+      _clearInactivePromo(activePromosAsync.value ?? const <ActivePromo>[]);
+    }
 
     return Scaffold(
       backgroundColor: _bgColor,
@@ -227,201 +255,196 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           },
                           onIncrement: () {
                             HapticFeedback.selectionClick();
-                            cartNotifier.updateQuantity(
+                            final err = cartNotifier.updateQuantity(
                               item.product.id,
                               item.quantity + 1,
                             );
+                            if (err != null) {
+                              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(err),
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  behavior: SnackBarBehavior.floating,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              );
+                            }
                           },
                         );
                       },
                     ),
                   ),
 
-                  const SizedBox(height: 18),
+                  if (hasActivePromos) ...[
+                    const SizedBox(height: 18),
 
-                  // Modern Promo Code Card
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: _borderColor),
-                    ),
-                    child: Form(
-                      key: _promoFormKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _promoController,
-                                  textCapitalization:
-                                      TextCapitalization.characters,
-                                  validator: (value) {
-                                    if (value == null || value.trim().isEmpty) {
-                                      return 'សូមបញ្ចូលកូដបញ្ចុះតម្លៃ';
-                                    }
-                                    return null;
-                                  },
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: _textDark,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'បញ្ចូលកូដបញ្ចុះតម្លៃ...',
-                                    hintStyle: const TextStyle(
-                                      fontSize: 13,
-                                      color: _textMuted,
-                                    ),
-                                    prefixIcon: const Icon(
-                                      Icons.confirmation_number_outlined,
-                                      size: 19,
-                                      color: _coralOrange,
-                                    ),
-                                    filled: true,
-                                    fillColor: _softSurface,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(30),
-                                      borderSide: BorderSide.none,
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(30),
-                                      borderSide: const BorderSide(
-                                          color: _borderColor),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(30),
-                                      borderSide: const BorderSide(
-                                          color: _coralOrange),
-                                    ),
-                                    suffixIcon: cartState.promoCode != null
-                                        ? IconButton(
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                              size: 18,
-                                              color: _textMuted,
-                                            ),
-                                            onPressed: () {
-                                              cartNotifier.removePromoCode();
-                                              _promoController.clear();
-                                            },
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              SizedBox(
-                                height: 46,
-                                child: ValueListenableBuilder<bool>(
-                                  valueListenable: _isApplyingPromoNotifier,
-                                  builder: (_, isApplying, _) {
-                                    return ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: _coralOrange,
-                                        foregroundColor: Colors.white,
-                                        elevation: 0,
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 20),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(30),
-                                        ),
-                                      ),
-                                      onPressed: isApplying
-                                          ? null
-                                          : () {
-                                              if (!(_promoFormKey.currentState
-                                                      ?.validate() ??
-                                                  false)) {
-                                                return;
-                                              }
-                                              _applyPromo(
-                                                  _promoController.text);
-                                            },
-                                      child: isApplying
-                                          ? const SizedBox(
-                                              width: 18,
-                                              height: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : const Text(
-                                              'អនុវត្ត',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 13.5,
-                                              ),
-                                            ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (cartState.promoCode != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFECFDF3),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 15,
-                                    color: _successGreen,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'កំពុងប្រើប្រាស់កូដ៖ ${cartState.promoCode}',
-                                    style: const TextStyle(
-                                      color: _successGreen,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                    // Modern Promo Code Card (hidden automatically when all admin promos are paused)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: _borderColor),
+                      ),
+                      child: Form(
+                        key: _promoFormKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                const Text(
-                                  'កូដណែនាំ៖',
-                                  style: TextStyle(
-                                      fontSize: 11.5, color: _textMuted),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _promoController,
+                                    textCapitalization:
+                                        TextCapitalization.characters,
+                                    validator: (value) {
+                                      if (value == null || value.trim().isEmpty) {
+                                        return 'សូមបញ្ចូលកូដបញ្ចុះតម្លៃ';
+                                      }
+                                      return null;
+                                    },
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _textDark,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'បញ្ចូលកូដបញ្ចុះតម្លៃ...',
+                                      hintStyle: const TextStyle(
+                                        fontSize: 13,
+                                        color: _textMuted,
+                                      ),
+                                      prefixIcon: const Icon(
+                                        Icons.confirmation_number_outlined,
+                                        size: 19,
+                                        color: _coralOrange,
+                                      ),
+                                      filled: true,
+                                      fillColor: _softSurface,
+                                      contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(30),
+                                        borderSide: BorderSide.none,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(30),
+                                        borderSide: const BorderSide(
+                                            color: _borderColor),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(30),
+                                        borderSide: const BorderSide(
+                                            color: _coralOrange),
+                                      ),
+                                      suffixIcon: cartState.promoCode != null
+                                          ? IconButton(
+                                              icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 18,
+                                                color: _textMuted,
+                                              ),
+                                              onPressed: () {
+                                                cartNotifier.removePromoCode();
+                                                _promoController.clear();
+                                              },
+                                            )
+                                          : null,
+                                    ),
+                                  ),
                                 ),
-                                _PromoChipButton(
-                                  code: 'PHUM10',
-                                  onTap: () => _applyPromo('PHUM10'),
-                                ),
-                                _PromoChipButton(
-                                  code: 'KHMER20',
-                                  onTap: () => _applyPromo('KHMER20'),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  height: 46,
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: _isApplyingPromoNotifier,
+                                    builder: (_, isApplying, _) {
+                                      return ElevatedButton(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: _coralOrange,
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 20),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(30),
+                                          ),
+                                        ),
+                                        onPressed: isApplying
+                                            ? null
+                                            : () {
+                                                if (!(_promoFormKey.currentState
+                                                        ?.validate() ??
+                                                    false)) {
+                                                  return;
+                                                }
+                                                _applyPromo(
+                                                    _promoController.text);
+                                              },
+                                        child: isApplying
+                                            ? const SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Colors.white,
+                                                ),
+                                              )
+                                            : const Text(
+                                                'អនុវត្ត',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13.5,
+                                                ),
+                                              ),
+                                      );
+                                    },
+                                  ),
                                 ),
                               ],
                             ),
-                        ],
+                            if (cartState.promoCode != null) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF3),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 15,
+                                      color: _successGreen,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'កំពុងប្រើប្រាស់កូដ៖ ${cartState.promoCode}',
+                                      style: const TextStyle(
+                                        color: _successGreen,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
 
                   const SizedBox(height: 18),
 
@@ -688,8 +711,10 @@ class _CartItemRow extends StatelessWidget {
                   child: Container(
                     width: 30,
                     height: 30,
-                    decoration: const BoxDecoration(
-                      color: _CartScreenState._coralOrange,
+                    decoration: BoxDecoration(
+                      color: item.quantity >= item.product.stock
+                          ? Colors.grey.shade300
+                          : _CartScreenState._coralOrange,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -703,39 +728,6 @@ class _CartItemRow extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PromoChipButton extends StatelessWidget {
-  final String code;
-  final VoidCallback onTap;
-
-  const _PromoChipButton({required this.code, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF4ED),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: _CartScreenState._coralOrange.withValues(alpha: 0.25),
-          ),
-        ),
-        child: Text(
-          code,
-          style: const TextStyle(
-            color: _CartScreenState._coralOrange,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
       ),
     );
   }
