@@ -4,9 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
+import 'package:flutter_app/features/catalog/presentation/providers/catalog_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/orders/presentation/providers/orders_provider.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
+
+class OrderSubmissionException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const OrderSubmissionException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
 
 class CheckoutNotifier extends Notifier<CheckoutState> {
   @override
@@ -102,33 +113,23 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
 
     final token = customerAuth.user?.token ?? '';
     final payload = {
-      if (customerAuth.user?.id != null && customerAuth.user!.id.isNotEmpty)
-        'customer_id': customerAuth.user!.id,
       'customerName': customerName,
       'phone': phone,
       'email': email,
       'orderType': isPickup ? 'pickup' : 'delivery',
+      'shippingOptionId': state.shippingOption.id,
       'deliveryDistrict': isPickup ? null : city,
       'address': isPickup ? 'Central Kitchen Hub Pickup' : '$city, $street',
       'notes': draftOrder.notes ?? state.address.note ?? '',
       'paymentMethod': 'khqr',
-      'isPaid': true,
       if (khqrString != null && khqrString.isNotEmpty) 'khqr_string': khqrString,
       if (khqrMd5 != null && khqrMd5.isNotEmpty) 'khqr_md5': khqrMd5,
       'items': draftOrder.items
           .map((item) => {
                 'dishId': item.productId,
-                'name_km': item.name,
-                'name_en': item.name,
-                'price': item.price,
                 'quantity': item.quantity,
-                'image': item.image ?? '',
               })
           .toList(),
-      'subtotal': draftOrder.subtotal,
-      'deliveryFee': draftOrder.shippingFee,
-      'discount': draftOrder.discount,
-      'total': draftOrder.totalAmount,
       if ((promoCode ?? state.promoCode) != null)
         'promoCode': promoCode ?? state.promoCode,
     };
@@ -153,20 +154,38 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
             response.data['data'] is Map) {
           final orderData =
               Map<String, dynamic>.from(response.data['data'] as Map);
-          final createdOrder = OrderEntity.fromJson(orderData).copyWith(
-            paymentStatus: PaymentStatus.paid,
-            khqrString: khqrString,
-            khqrMd5: khqrMd5,
-            paidAt: DateTime.now(),
-          );
+          final createdOrder = OrderEntity.fromJson(orderData);
 
           ref.read(ordersProvider.notifier).addOrder(
                 createdOrder,
                 isSyncedToServer: true,
               );
           ref.read(cartProvider.notifier).clearCart();
+          ref.read(catalogRepositoryProvider).clearCache();
+          ref.invalidate(allProductsProvider);
           state = state.copyWith(isSubmitting: false);
           return createdOrder;
+        }
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status == 400 || status == 409) {
+          final respData = e.response?.data;
+          final msg = respData is Map
+              ? respData['message']?.toString()
+              : null;
+          ref.read(catalogRepositoryProvider).clearCache();
+          ref.invalidate(allProductsProvider);
+          state = state.copyWith(isSubmitting: false);
+          throw OrderSubmissionException(
+            msg ?? 'មុខម្ហូបខ្លះអស់ស្តុក ឬមិនគ្រប់ចំនួនទេ',
+            statusCode: status,
+          );
+        }
+        if (kDebugMode) {
+          debugPrint('submitPaidOrder attempt ${attempt + 1} failed: $e');
+        }
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
         }
       } catch (e) {
         if (kDebugMode) {
@@ -178,20 +197,19 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       }
     }
 
-    final fallbackPaid = draftOrder.copyWith(
-      paymentStatus: PaymentStatus.paid,
-      status: OrderStatus.preparing,
+    final fallbackPending = draftOrder.copyWith(
+      paymentStatus: PaymentStatus.unpaid,
+      status: OrderStatus.pending,
       khqrString: khqrString,
       khqrMd5: khqrMd5,
-      paidAt: DateTime.now(),
     );
     ref.read(ordersProvider.notifier).addOrder(
-          fallbackPaid,
+          fallbackPending,
           isSyncedToServer: false,
         );
     ref.read(cartProvider.notifier).clearCart();
     state = state.copyWith(isSubmitting: false);
-    return fallbackPaid;
+    return fallbackPending;
   }
 }
 

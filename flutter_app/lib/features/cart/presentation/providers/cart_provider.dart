@@ -42,29 +42,83 @@ class CartNotifier extends Notifier<CartState> {
   @override
   CartState build() => const CartState();
 
-  void addToCart(Product product, {int quantity = 1}) {
-    final currentMap = Map<String, CartItem>.from(state.items);
-    if (currentMap.containsKey(product.id)) {
-      final existing = currentMap[product.id]!;
-      currentMap[product.id] = existing.copyWith(
-        quantity: existing.quantity + quantity,
-      );
-    } else {
-      currentMap[product.id] = CartItem(product: product, quantity: quantity);
+  /// Adds [product] to the cart respecting available [Product.stock].
+  /// Returns `null` on success, or a user-facing error message when out of stock.
+  String? addToCart(Product product, {int quantity = 1}) {
+    if (quantity <= 0) return 'ចំនួនមុខម្ហូបមិនត្រឹមត្រូវទេ';
+    if (product.isOutOfStock) {
+      return '${product.displayName} អស់ស្តុកហើយ';
     }
+
+    final currentMap = Map<String, CartItem>.from(state.items);
+    final existing = currentMap[product.id];
+    final nextQuantity = (existing?.quantity ?? 0) + quantity;
+    if (nextQuantity > product.stock) {
+      return '${product.displayName} នៅសល់ស្តុកតែ ${product.stock} ប៉ុណ្ណោះ';
+    }
+
+    currentMap[product.id] = existing != null
+        ? existing.copyWith(product: product, quantity: nextQuantity)
+        : CartItem(product: product, quantity: quantity);
     state = state.copyWith(items: currentMap);
+    return null;
   }
 
-  void updateQuantity(String productId, int newQuantity) {
+  /// Updates an item's quantity in the cart respecting [Product.stock].
+  /// Returns `null` on success, or a user-facing error message when exceeding stock.
+  String? updateQuantity(String productId, int newQuantity) {
     if (newQuantity <= 0) {
       removeFromCart(productId);
-      return;
+      return null;
     }
     final currentMap = Map<String, CartItem>.from(state.items);
-    if (currentMap.containsKey(productId)) {
-      currentMap[productId] = currentMap[productId]!.copyWith(quantity: newQuantity);
-      state = state.copyWith(items: currentMap);
+    final existing = currentMap[productId];
+    if (existing == null) return null;
+
+    if (existing.product.isOutOfStock) {
+      return '${existing.product.displayName} អស់ស្តុកហើយ';
     }
+    if (newQuantity > existing.product.stock) {
+      return '${existing.product.displayName} នៅសល់ស្តុកតែ ${existing.product.stock} ប៉ុណ្ណោះ';
+    }
+
+    currentMap[productId] = existing.copyWith(quantity: newQuantity);
+    state = state.copyWith(items: currentMap);
+    return null;
+  }
+
+  /// Refreshes cart items with the latest [Product] metadata (including stock).
+  void syncProductStocks(List<Product> latestProducts) {
+    if (state.items.isEmpty || latestProducts.isEmpty) return;
+    final byId = {for (final p in latestProducts) p.id: p};
+    bool changed = false;
+    final updated = <String, CartItem>{};
+    for (final entry in state.items.entries) {
+      final latest = byId[entry.key];
+      if (latest != null) {
+        updated[entry.key] = entry.value.copyWith(product: latest);
+        changed = true;
+      } else {
+        updated[entry.key] = entry.value;
+      }
+    }
+    if (changed) {
+      state = state.copyWith(items: updated);
+    }
+  }
+
+  /// Checks whether every item currently in the cart has enough stock.
+  /// Returns `null` when all items are available, or an error message otherwise.
+  String? validateStock() {
+    for (final item in state.items.values) {
+      if (item.product.isOutOfStock) {
+        return 'មុខម្ហូប "${item.product.displayName}" អស់ស្តុកហើយ សូមដកចេញពីកន្ត្រក';
+      }
+      if (item.quantity > item.product.stock) {
+        return 'មុខម្ហូប "${item.product.displayName}" នៅសល់ស្តុកតែ ${item.product.stock} ប៉ុណ្ណោះ (អ្នកបានរើស ${item.quantity})';
+      }
+    }
+    return null;
   }
 
   void removeFromCart(String productId) {

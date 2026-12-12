@@ -514,25 +514,92 @@ export async function updateAdminOrderStatus(req, res, next) {
     }
 
     const ref = db.collection('orders').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
+    const updatedAt = new Date().toISOString();
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        return { notFound: true };
+      }
+
+      const orderData = snap.data();
+      const prevStatus = orderData.status;
+      const shouldRestoreStock =
+        nextStatus === 'cancelled' &&
+        prevStatus !== 'cancelled' &&
+        orderData.stockDeducted === true &&
+        orderData.stockRestored !== true;
+
+      const dishRestores = [];
+      if (shouldRestoreStock && Array.isArray(orderData.items)) {
+        const restoreQtyByDish = new Map();
+        for (const item of orderData.items) {
+          const dishId = String(item?.dishId || item?.productId || '').trim();
+          const qty = Math.max(0, Math.round(Number(item?.quantity) || 0));
+          if (!dishId || qty <= 0) continue;
+          restoreQtyByDish.set(dishId, (restoreQtyByDish.get(dishId) || 0) + qty);
+        }
+
+        for (const [dishId, qty] of restoreQtyByDish.entries()) {
+          const dishRef = db.collection('dishes').doc(dishId);
+          const dishSnap = await tx.get(dishRef);
+          if (dishSnap.exists) {
+            const currentStock = Math.max(
+              0,
+              Math.round(Number(dishSnap.data().stock ?? 0)),
+            );
+            dishRestores.push({
+              ref: dishRef,
+              nextStock: currentStock + qty,
+            });
+          }
+        }
+      }
+
+      for (const restore of dishRestores) {
+        tx.set(
+          restore.ref,
+          { stock: restore.nextStock, updatedAt },
+          { merge: true },
+        );
+      }
+
+      tx.set(
+        ref,
+        {
+          status: nextStatus,
+          updatedAt,
+          ...(shouldRestoreStock ? { stockRestored: true } : {}),
+        },
+        { merge: true },
+      );
+
+      return {
+        notFound: false,
+        prevStatus,
+        restoredCount: dishRestores.length,
+        updatedData: { ...orderData, status: nextStatus, updatedAt },
+      };
+    });
+
+    if (txResult.notFound) {
       return res.status(404).json({
         success: false,
         message: 'រកមិនឃើញការកុម្ម៉ង់នេះទេ',
       });
     }
 
-    const prevStatus = snap.data().status;
-    const updatedAt = new Date().toISOString();
-    await ref.set({ status: nextStatus, updatedAt }, { merge: true });
-    const updatedSnap = await ref.get();
+    if (txResult.restoredCount > 0) {
+      catalogCache.invalidate('dishes');
+    }
 
     await writeAuditLog(db, req, 'order.status', id, {
-      from: prevStatus,
+      from: txResult.prevStatus,
       to: nextStatus,
+      stockRestored: txResult.restoredCount > 0,
     });
 
-    return res.status(200).json({ data: normalizeOrder(updatedSnap) });
+    return res.status(200).json({ data: normalizeOrder({ id, ...txResult.updatedData }) });
   } catch (err) {
     return next(err);
   }

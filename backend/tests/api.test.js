@@ -100,6 +100,14 @@ function createMockFirestore(initialCollections = {}) {
         },
       };
     },
+    async runTransaction(fn) {
+      const tx = {
+        get: (ref) => ref.get(),
+        set: (ref, data, opts) => ref.set(data, opts),
+        update: (ref, data) => ref.update(data),
+      };
+      return fn(tx);
+    },
   };
 }
 
@@ -395,7 +403,81 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
 
     const singleDishRes = await fetch(`${baseUrl}/dishes/dish_1`);
     assert.equal(singleDishRes.status, 200);
-    assert.equal((await singleDishRes.json()).data.id, 'dish_1');
+    const singleDishJson = await singleDishRes.json();
+    assert.equal(singleDishJson.data.id, 'dish_1');
+    // Started at 10, three orders of qty=2 each => 4 remaining
+    assert.equal(singleDishJson.data.stock, 4);
+
+    // 7b. Reject order when requested quantity exceeds remaining stock (4)
+    const overStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 5 }],
+      }),
+    });
+    assert.equal(overStockRes.status, 409);
+
+    // Reject duplicate dish lines whose combined quantity exceeds remaining stock (3 + 2 > 4)
+    const dupOverStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [
+          { dishId: 'dish_1', quantity: 3 },
+          { dishId: 'dish_1', quantity: 2 },
+        ],
+      }),
+    });
+    assert.equal(dupOverStockRes.status, 409);
+
+    // Buy exact remaining 4 => succeeds and leaves stock=0
+    const buyLastRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 4 }],
+      }),
+    });
+    assert.equal(buyLastRes.status, 201);
+
+    const depletedDishRes = await fetch(`${baseUrl}/dishes/dish_1`);
+    assert.equal(depletedDishRes.status, 200);
+    assert.equal((await depletedDishRes.json()).data.stock, 0);
+
+    // Buying when stock === 0 must be rejected with 409
+    const outOfStockRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        items: [{ dishId: 'dish_1', quantity: 1 }],
+      }),
+    });
+    assert.equal(outOfStockRes.status, 409);
 
     const checkMd5Res = await fetch(`${baseUrl}/payments/bakong/check-md5`, {
       method: 'POST',

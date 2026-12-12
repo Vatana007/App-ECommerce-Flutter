@@ -333,10 +333,14 @@ export function DishesPage() {
                   <td>
                     <span
                       className={`badge ${
-                        dish.stock <= 10 ? 'badge-warning' : 'badge-success'
+                        dish.stock <= 0
+                          ? 'badge-error'
+                          : dish.stock <= 10
+                            ? 'badge-warning'
+                            : 'badge-success'
                       } tabular-nums`}
                     >
-                      {dish.stock} left
+                      {dish.stock <= 0 ? 'Out of stock' : `${dish.stock} left`}
                     </span>
                   </td>
                   <td className="tabular-nums">

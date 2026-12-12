@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_app/shared/models/money.dart';
 import 'package:flutter_app/shared/widgets/app_back_button.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
+import 'package:flutter_app/features/catalog/presentation/providers/catalog_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
 import 'package:flutter_app/features/checkout/presentation/providers/checkout_provider.dart';
@@ -622,7 +623,7 @@ class _CheckoutPaymentMethodCard extends StatelessWidget {
   }
 }
 
-class _CheckoutStickyBottomBar extends StatelessWidget {
+class _CheckoutStickyBottomBar extends ConsumerStatefulWidget {
   final CartState cartState;
   final CheckoutState checkoutState;
   final CheckoutNotifier checkoutNotifier;
@@ -642,8 +643,95 @@ class _CheckoutStickyBottomBar extends StatelessWidget {
   });
 
   @override
+  ConsumerState<_CheckoutStickyBottomBar> createState() =>
+      _CheckoutStickyBottomBarState();
+}
+
+class _CheckoutStickyBottomBarState
+    extends ConsumerState<_CheckoutStickyBottomBar> {
+  final ValueNotifier<bool> _isCheckingStockNotifier = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _isCheckingStockNotifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleProceedToPayment() async {
+    if (widget.checkoutState.isSubmitting || _isCheckingStockNotifier.value) {
+      return;
+    }
+
+    final addr = widget.checkoutState.address;
+    final phoneDigits = addr.phone.replaceAll(RegExp(r'\D'), '');
+    final isPickup = widget.checkoutState.shippingOption.id == 'pickup';
+
+    if (addr.name.trim().length < 2) {
+      widget.onValidationError('សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
+      return;
+    }
+    if (phoneDigits.length < 8) {
+      widget.onValidationError('សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
+      return;
+    }
+    if (!isPickup && addr.street.trim().length < 3) {
+      widget.onValidationError('សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
+      return;
+    }
+
+    final cartNotifier = ref.read(cartProvider.notifier);
+    final localStockErr = cartNotifier.validateStock();
+    if (localStockErr != null) {
+      widget.onValidationError(localStockErr);
+      return;
+    }
+
+    _isCheckingStockNotifier.value = true;
+    try {
+      ref.read(catalogRepositoryProvider).clearCache();
+      final freshProducts = await ref.refresh(allProductsProvider.future);
+      cartNotifier.syncProductStocks(freshProducts);
+    } catch (_) {
+      // Proceed with latest known local stock if network refresh fails.
+    } finally {
+      if (mounted) {
+        _isCheckingStockNotifier.value = false;
+      }
+    }
+
+    if (!mounted) return;
+
+    final liveStockErr = cartNotifier.validateStock();
+    if (liveStockErr != null) {
+      widget.onValidationError(liveStockErr);
+      return;
+    }
+
+    final latestCart = ref.read(cartProvider);
+    final orderItems = latestCart.itemList
+        .map((item) => OrderItemEntity(
+              productId: item.product.id,
+              name: item.product.name,
+              price: item.product.price,
+              image: item.product.primaryImage,
+              quantity: item.quantity,
+              subtotal: item.subtotal,
+            ))
+        .toList();
+
+    final draftOrder = widget.checkoutNotifier.prepareKhqrDraftOrder(
+      items: orderItems,
+      subtotal: latestCart.subtotal,
+      discount: latestCart.discountAmount,
+      promoCode: latestCart.promoCode,
+    );
+
+    context.push('/khqr-payment', extra: draftOrder);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final formattedTotal = finalTotal.toStringAsFixed(2);
+    final formattedTotal = widget.finalTotal.toStringAsFixed(2);
 
     return Container(
       decoration: BoxDecoration(
@@ -664,69 +752,47 @@ class _CheckoutStickyBottomBar extends StatelessWidget {
           child: SizedBox(
             width: double.infinity,
             height: 52,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: CheckoutScreen._coralOrange,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-              ),
-              onPressed: checkoutState.isSubmitting
-                  ? null
-                  : () {
-                      final addr = checkoutState.address;
-                      final phoneDigits = addr.phone.replaceAll(RegExp(r'\D'), '');
-                      final isPickup = checkoutState.shippingOption.id == 'pickup';
-
-                      if (addr.name.trim().length < 2) {
-                        onValidationError('សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
-                        return;
-                      }
-                      if (phoneDigits.length < 8) {
-                        onValidationError('សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
-                        return;
-                      }
-                      if (!isPickup && addr.street.trim().length < 3) {
-                        onValidationError('សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
-                        return;
-                      }
-
-                      final orderItems = cartState.itemList
-                          .map((item) => OrderItemEntity(
-                                productId: item.product.id,
-                                name: item.product.name,
-                                price: item.product.price,
-                                image: item.product.primaryImage,
-                                quantity: item.quantity,
-                                subtotal: item.subtotal,
-                              ))
-                          .toList();
-
-                      final draftOrder = checkoutNotifier.prepareKhqrDraftOrder(
-                        items: orderItems,
-                        subtotal: subtotal,
-                        discount: discount,
-                        promoCode: cartState.promoCode,
-                      );
-
-                      context.push('/khqr-payment', extra: draftOrder);
-                    },
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.qr_code_2_rounded, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'បន្តទៅទូទាត់ Bakong KHQR  •  \$$formattedTotal',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _isCheckingStockNotifier,
+              builder: (_, isCheckingStock, _) {
+                return ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: CheckoutScreen._coralOrange,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
-                ],
-              ),
+                  onPressed:
+                      widget.checkoutState.isSubmitting || isCheckingStock
+                          ? null
+                          : _handleProceedToPayment,
+                  child: isCheckingStock
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.3,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.qr_code_2_rounded, size: 20),
+                            const SizedBox(width: 8),
+                            Text(
+                              'បន្តទៅទូទាត់ Bakong KHQR  •  \$$formattedTotal',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                );
+              },
             ),
           ),
         ),

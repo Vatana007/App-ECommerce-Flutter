@@ -383,7 +383,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
           if (mounted) _apiLimitHitNotifier.value = true;
           if (!silent) {
             _showToast(
-              'Bakong Token ដល់ដែនកំណត់ ១០០ ដង/ថ្ងៃហើយ! បើអ្នកបានផ្ទេរប្រាក់រួច សូមចុចប៊ូតុងបញ្ជាក់ខាងក្រោម។',
+              'Bakong Token ដល់ដែនកំណត់បណ្ដោះអាសន្ន។ សូមរង់ចាំបន្តិច រួចចុចផ្ទៀងផ្ទាត់ម្តងទៀត។',
               backgroundColor: _coralOrange,
             );
           }
@@ -405,9 +405,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
 
       if (!silent && mounted) {
         _showToast(
-          _manualCheckAttemptsNotifier.value >= 1
-              ? 'ធនាគារមិនទាន់ឆ្លើយតប! បើអ្នកបានផ្ទេររួចហើយ សូមចុចម្តងទៀតដើម្បីបញ្ជាក់ការកុម្ម៉ង់។'
-              : 'មិនទាន់ឃើញការផ្ទេរប្រាក់ពីធនាគារនៅឡើយទេ។ សូមស្កេនបាញ់លុយក្នុង App ធនាគារ រួចចុចម្តងទៀត។',
+          'មិនទាន់ឃើញការផ្ទេរប្រាក់ពីធនាគារនៅឡើយទេ។ សូមស្កេនបាញ់លុយក្នុង App ធនាគារ រួចចុចផ្ទៀងផ្ទាត់ម្តងទៀត។',
           backgroundColor: _coralOrange,
         );
       }
@@ -439,23 +437,10 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
       return;
     }
 
-    if (_apiLimitHitNotifier.value) {
-      await _completeAndSubmitOrder();
-      return;
-    }
-
-    final currentAttempts = _manualCheckAttemptsNotifier.value;
-    final isRetryConfirm = currentAttempts >= 1;
-
-    final verified = await _checkPaymentStatus(silent: isRetryConfirm);
+    final verified = await _checkPaymentStatus(silent: false);
     if (!verified && mounted && !_isPaidNotifier.value) {
-      final nextAttempt = currentAttempts + 1;
-      _manualCheckAttemptsNotifier.value = nextAttempt;
-
-      // Same 2-step confirmation fallback as E-Restaurant Checkout.jsx when NBC rate limit / bank delay hits
-      if (nextAttempt >= 2 || _apiLimitHitNotifier.value) {
-        await _completeAndSubmitOrder();
-      }
+      _manualCheckAttemptsNotifier.value =
+          _manualCheckAttemptsNotifier.value + 1;
     }
   }
 
@@ -471,16 +456,27 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     _checkCancelToken?.cancel();
 
     OrderEntity finalOrder;
-    final existing = ref.read(orderDetailProvider(widget.order.id));
-    if (existing != null) {
-      ref.read(ordersProvider.notifier).markOrderAsPaid(existing.id);
-      finalOrder = existing;
-    } else {
-      finalOrder = await ref.read(checkoutProvider.notifier).submitPaidOrder(
-            draftOrder: widget.order,
-            khqrString: _khqrPayload,
-            khqrMd5: _khqrMd5,
-          );
+    try {
+      final existing = ref.read(orderDetailProvider(widget.order.id));
+      if (existing != null) {
+        ref.read(ordersProvider.notifier).markOrderAsPaid(existing.id);
+        finalOrder = existing;
+      } else {
+        finalOrder = await ref.read(checkoutProvider.notifier).submitPaidOrder(
+              draftOrder: widget.order,
+              khqrString: _khqrPayload,
+              khqrMd5: _khqrMd5,
+            );
+      }
+    } on OrderSubmissionException catch (e) {
+      if (!mounted) return;
+      _isPaidNotifier.value = false;
+      _isSubmittingOrderNotifier.value = false;
+      _showToast(
+        e.message,
+        backgroundColor: const Color(0xFFDC2626),
+      );
+      return;
     }
 
     if (!mounted) return;
@@ -716,12 +712,12 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
               ),
             ),
 
-            // Bakong Developer Rate Limit Fallback Card (rebuilds only when rate limit or paid changes)
+            // Bakong Developer Rate Limit Notice Card (rebuilds only when rate limit or paid changes)
             _RateLimitFallbackCard(
               listenable: _rateLimitListenable,
               apiLimitHitNotifier: _apiLimitHitNotifier,
               isPaidNotifier: _isPaidNotifier,
-              onConfirmPaid: _completeAndSubmitOrder,
+              onConfirmPaid: _handleManualVerify,
             ),
 
             const SizedBox(height: 16),
@@ -1105,7 +1101,7 @@ class _RateLimitFallbackCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'ប្រសិនបើអ្នកបានស្កេនផ្ទេរប្រាក់រួចហើយ សូមចុចប៊ូតុងខាងក្រោមដើម្បីបញ្ជូនការកុម្ម៉ង់ភ្លាមៗ។',
+                  'ធនាគារកំពុងមមាញឹក ឬ Bakong Token ដល់ដែនកំណត់បណ្ដោះអាសន្ន។ សូមរង់ចាំបន្តិច រួចចុចផ្ទៀងផ្ទាត់ម្តងទៀត។',
                   style: TextStyle(fontSize: 12, color: Color(0xFF92400E)),
                 ),
                 const SizedBox(height: 10),
@@ -1123,7 +1119,7 @@ class _RateLimitFallbackCard extends StatelessWidget {
                     ),
                     onPressed: onConfirmPaid,
                     child: const Text(
-                      'ខ្ញុំបានបាញ់ប្រាក់រួចហើយ (បញ្ជូនការកុម្ម៉ង់)',
+                      'ផ្ទៀងផ្ទាត់ការបង់ប្រាក់ម្តងទៀត',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
@@ -1324,7 +1320,7 @@ class _VerifyBottomBar extends StatelessWidget {
                               isPaid
                                   ? 'បានទូទាត់ជោគជ័យ'
                                   : (manualAttempts >= 1
-                                      ? 'ខ្ញុំបានបាញ់ប្រាក់រួច (ចុចដើម្បីបញ្ជាក់)'
+                                      ? 'ពិនិត្យការទូទាត់ម្តងទៀត'
                                       : 'ខ្ញុំបានបង់ប្រាក់រួច (ផ្ទៀងផ្ទាត់)'),
                               style: const TextStyle(
                                 fontSize: 15,

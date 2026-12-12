@@ -229,12 +229,18 @@ class ProductCard extends ConsumerWidget {
                         ? null
                         : () {
                             HapticFeedback.lightImpact();
-                            ref.read(cartProvider.notifier).addToCart(product);
+                            final err =
+                                ref.read(cartProvider.notifier).addToCart(product);
                             ScaffoldMessenger.of(context).hideCurrentSnackBar();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
-                                backgroundColor: _coralOrange,
+                                content: Text(
+                                  err ??
+                                      'បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក',
+                                ),
+                                backgroundColor: err != null
+                                    ? const Color(0xFFDC2626)
+                                    : _coralOrange,
                                 duration: const Duration(seconds: 1),
                                 behavior: SnackBarBehavior.floating,
                                 shape: RoundedRectangleBorder(

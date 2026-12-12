@@ -227,10 +227,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           },
                           onIncrement: () {
                             HapticFeedback.selectionClick();
-                            cartNotifier.updateQuantity(
+                            final err = cartNotifier.updateQuantity(
                               item.product.id,
                               item.quantity + 1,
                             );
+                            if (err != null) {
+                              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(err),
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  behavior: SnackBarBehavior.floating,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              );
+                            }
                           },
                         );
                       },
@@ -688,8 +701,10 @@ class _CartItemRow extends StatelessWidget {
                   child: Container(
                     width: 30,
                     height: 30,
-                    decoration: const BoxDecoration(
-                      color: _CartScreenState._coralOrange,
+                    decoration: BoxDecoration(
+                      color: item.quantity >= item.product.stock
+                          ? Colors.grey.shade300
+                          : _CartScreenState._coralOrange,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
