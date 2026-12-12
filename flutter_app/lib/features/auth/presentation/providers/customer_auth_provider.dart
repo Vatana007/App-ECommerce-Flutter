@@ -506,6 +506,86 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
     }
   }
 
+  // 5c. Request Password Reset OTP (server-side Gmail OTP, zero email enumeration)
+  Future<({bool ok, String message})> requestPasswordReset(String email) async {
+    state = state.copyWith(isLoading: true, clearMessages: true);
+    try {
+      final dio = ref.read(dioProvider);
+      final response = await dio.post(
+        '/auth/customer/forgot-password',
+        data: {'email': email.trim().toLowerCase()},
+      );
+
+      final data = response.data;
+      final msg = (data is Map && data['message'] != null)
+          ? data['message'].toString()
+          : 'ប្រសិនបើអ៊ីមែលនេះមានក្នុងប្រព័ន្ធ លេខកូដ ៦ ខ្ទង់ត្រូវបានផ្ញើទៅកាន់អ៊ីមែលរបស់អ្នកហើយ';
+
+      if (response.statusCode == 200 && data is Map && data['success'] == true) {
+        state = state.copyWith(isLoading: false, successMessage: msg);
+        return (ok: true, message: msg);
+      }
+
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final msg = (respData is Map && respData['message'] != null)
+          ? respData['message'].toString()
+          : 'មិនអាចភ្ជាប់ទៅកាន់ម៉ាស៊ីនបម្រើបានទេ';
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    } catch (_) {
+      const msg = 'មិនអាចផ្ញើលេខកូដកំណត់ពាក្យសម្ងាត់បានទេ';
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    }
+  }
+
+  // 5d. Verify Reset OTP & Set New Password (server-side atomic verification)
+  Future<({bool ok, String message})> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    state = state.copyWith(isLoading: true, clearMessages: true);
+    try {
+      final dio = ref.read(dioProvider);
+      final response = await dio.post(
+        '/auth/customer/reset-password',
+        data: {
+          'email': email.trim().toLowerCase(),
+          'code': code.trim(),
+          'newPassword': newPassword.trim(),
+        },
+      );
+
+      final data = response.data;
+      final msg = (data is Map && data['message'] != null)
+          ? data['message'].toString()
+          : 'កំណត់ពាក្យសម្ងាត់ថ្មីដោយជោគជ័យ';
+
+      if (response.statusCode == 200 && data is Map && data['success'] == true) {
+        state = state.copyWith(isLoading: false, successMessage: msg);
+        return (ok: true, message: msg);
+      }
+
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final msg = (respData is Map && respData['message'] != null)
+          ? respData['message'].toString()
+          : 'លេខកូដសម្ងាត់មិនត្រឹមត្រូវ ឬផុតកំណត់ហើយ';
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    } catch (_) {
+      const msg = 'មិនអាចកំណត់ពាក្យសម្ងាត់ថ្មីបានទេ';
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+      return (ok: false, message: msg);
+    }
+  }
+
   // 6. Customer Logout
   Future<void> logout() async {
     final storage = ref.read(secureStorageServiceProvider);

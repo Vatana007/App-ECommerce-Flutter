@@ -67,3 +67,52 @@ export async function sendOtpEmail({ to, name, code }) {
     return false;
   }
 }
+
+/**
+ * Sends a 6-digit password-reset OTP email via Gmail SMTP.
+ * Never exposes the code in HTTP responses; returns boolean delivery status only.
+ */
+export async function sendPasswordResetOtpEmail({ to, name, code }) {
+  const mailTransporter = getTransporter();
+  if (!mailTransporter) return false;
+
+  const sender = String(env.smtpUser || '').trim();
+  const safeName = String(name || 'អតិថិជន')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const cleanCode = String(code || '').trim();
+
+  try {
+    await mailTransporter.sendMail({
+      from: `"Phum Yeung Restaurant" <${sender}>`,
+      to,
+      subject: 'លេខកូដកំណត់ពាក្យសម្ងាត់ឡើងវិញ - ភោជនីយដ្ឋាន ភូមិយើង',
+      text: `សួស្តី ${name || 'អតិថិជន'},\n\nអ្នកបានស្នើសុំកំណត់ពាក្យសម្ងាត់ឡើងវិញ។ លេខកូដ OTP ៦ ខ្ទង់របស់អ្នកគឺ៖ ${cleanCode}\nលេខកូដនេះមានសុពលភាព ១០ នាទី។ ប្រសិនបើអ្នកមិនបានស្នើសុំទេ សូមព្រងើយកន្តើយ និងកុំចែករំលែកលេខកូដនេះជាមួយអ្នកដទៃឡើយ។`,
+      html: `
+        <div style="background-color: #F6F7FB; padding: 28px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+          <div style="max-width: 460px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #ECEEF2; border-radius: 20px; overflow: hidden;">
+            <div style="background: linear-gradient(135deg, #F95620, #D93B0C); padding: 20px 24px; text-align: center;">
+              <div style="color: #FFFFFF; font-size: 20px; font-weight: 800; margin: 0;">ភោជនីយដ្ឋាន ភូមិយើង</div>
+              <div style="color: rgba(255,255,255,0.88); font-size: 12px; margin-top: 4px;">Password Reset Verification</div>
+            </div>
+            <div style="padding: 24px;">
+              <p style="margin: 0 0 8px 0; font-size: 15px; color: #1A1D26;">សួស្តី <strong>${safeName}</strong>,</p>
+              <p style="margin: 0 0 18px 0; font-size: 13.5px; line-height: 1.6; color: #525866;">អ្នកបានស្នើសុំកំណត់ពាក្យសម្ងាត់ឡើងវិញ។ សូមប្រើលេខកូដ ៦ ខ្ទង់ខាងក្រោមដើម្បីប្តូរពាក្យសម្ងាត់ថ្មី៖</p>
+              <div style="background-color: #FFF7F3; border: 1.5px solid #FED7AA; border-radius: 14px; padding: 18px 16px; text-align: center; margin: 0 0 18px 0;">
+                <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #F95620;">${cleanCode}</span>
+              </div>
+              <div style="border-top: 1px solid #ECEEF2; padding-top: 14px; font-size: 12px; line-height: 1.6; color: #8E95A2;">
+                លេខកូដនេះមានសុពលភាព <strong>១០ នាទី</strong> និងអាចប្រើបានតែម្តងគត់។ ប្រសិនបើអ្នកមិនបានស្នើសុំប្តូរពាក្យសម្ងាត់ទេ សូមព្រងើយកន្តើយ និងកុំចែករំលែកលេខកូដនេះជាមួយអ្នកដទៃឡើយ។
+              </div>
+            </div>
+          </div>
+        </div>
+      `,
+    });
+    return true;
+  } catch (err) {
+    console.warn('Password reset OTP email send failed:', err.message);
+    return false;
+  }
+}

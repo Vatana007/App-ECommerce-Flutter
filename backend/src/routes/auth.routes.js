@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import {
+  forgotCustomerPassword,
   getCustomerMe,
   loginCustomer,
   registerCustomer,
   resendCustomerOtp,
+  resetCustomerPassword,
   updateCustomerProfile,
   verifyCustomerOtp,
 } from '../controllers/auth.controller.js';
@@ -25,10 +27,28 @@ const resendOtpLimiter = createRateLimiter({
   message: 'សូមរង់ចាំ ១ នាទីមុននឹងស្នើសុំលេខកូដថ្មីម្តងទៀត',
 });
 
+const forgotPasswordLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) =>
+    `forgot:${req.ip || 'unknown'}:${typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''}`,
+  message: 'អ្នកបានស្នើសុំច្រើនដងពេក សូមរង់ចាំ ១៥ នាទីសិន',
+});
+
+const resetPasswordLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req) =>
+    `reset:${req.ip || 'unknown'}:${typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''}`,
+  message: 'អ្នកបានព្យាយាមច្រើនដងពេក សូមរង់ចាំ ១៥ នាទីសិន',
+});
+
 router.post('/register', authLimiter, registerCustomer);
 router.post('/verify', authLimiter, verifyCustomerOtp);
 router.post('/resend', resendOtpLimiter, resendCustomerOtp);
 router.post('/login', authLimiter, loginCustomer);
+router.post('/forgot-password', forgotPasswordLimiter, forgotCustomerPassword);
+router.post('/reset-password', resetPasswordLimiter, resetCustomerPassword);
 router.get('/me', requireAuth, getCustomerMe);
 router.put('/profile', requireAuth, updateCustomerProfile);
 
