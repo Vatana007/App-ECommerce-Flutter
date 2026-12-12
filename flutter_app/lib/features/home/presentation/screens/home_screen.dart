@@ -74,7 +74,7 @@ class HomeScreen extends StatelessWidget {
 
                       // 4. Explore Categories Header + Pill Chips
                       _RefSectionHeader(
-                        title: 'ប្រភេទមុខម្ហូប',
+                        title: '',
                         actionLabel: 'មើលទាំងអស់',
                         onAction: () => context.go('/catalog'),
                       ),
