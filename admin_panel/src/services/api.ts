@@ -3,6 +3,7 @@ import type {
   AuditLogEntry,
   AuthSession,
   Category,
+  CustomerAccount,
   Dish,
   Order,
   OrderStatus,
@@ -305,8 +306,13 @@ export async function toggleAdminPromo(
 }
 
 // ============================================================================
-// REAL TEAM & RBAC USERS
+// REAL CUSTOMERS, TEAM & RBAC USERS
 // ============================================================================
+
+export async function fetchAdminCustomers(): Promise<CustomerAccount[]> {
+  const res = await apiRequest<{ data: CustomerAccount[] }>('/admin/customers');
+  return res.data;
+}
 
 export async function fetchAdminUsers(): Promise<AdminUser[]> {
   const res = await apiRequest<{ data: AdminUser[] }>('/admin/users');

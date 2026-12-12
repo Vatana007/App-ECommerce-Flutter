@@ -50,10 +50,10 @@ class CheckoutState {
 
   const CheckoutState({
     this.address = const ShippingAddress(
-      name: 'អតិថិជន',
-      phone: '012 888 999',
-      city: 'ភ្នំពេញ',
-      street: '#123, ផ្លូវ 271, Boeng Tumpun',
+      name: '',
+      phone: '',
+      city: '',
+      street: '',
     ),
     this.shippingOption = const ShippingOption(
       id: 'standard',

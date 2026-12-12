@@ -998,8 +998,74 @@ export async function toggleAdminPromo(req, res, next) {
 }
 
 // ============================================================================
-// 6. REAL TEAM & RBAC USERS MANAGEMENT (Privilege Escalation Fixed)
+// 6. REAL CUSTOMERS, TEAM & RBAC USERS MANAGEMENT (Privilege Escalation Fixed)
 // ============================================================================
+
+function sanitizeCustomerAccount(id, data = {}, stats = { ordersCount: 0, totalSpent: 0 }) {
+  return {
+    id,
+    name: String(data.name || 'Customer').trim() || 'Customer',
+    email: String(data.email || '').trim().toLowerCase(),
+    phone: String(data.phone || '').trim(),
+    address: String(data.address || '').trim(),
+    avatar: typeof data.avatar === 'string' && data.avatar.trim() ? data.avatar.trim() : null,
+    isVerified: Boolean(data.isVerified),
+    ordersCount: stats.ordersCount,
+    totalSpent: Number(stats.totalSpent.toFixed(2)),
+    createdAt: data.createdAt || data.updatedAt || null,
+  };
+}
+
+export async function listAdminCustomers(req, res, next) {
+  try {
+    const db = req.app.locals.getDb();
+    const [customersSnap, ordersSnap] = await Promise.all([
+      db.collection('customers').get(),
+      db.collection('orders').get(),
+    ]);
+
+    const statsByCustomerId = new Map();
+    const statsByEmail = new Map();
+    const addStat = (map, key, total, status) => {
+      if (!key) return;
+      const cur = map.get(key) || { ordersCount: 0, totalSpent: 0 };
+      cur.ordersCount += 1;
+      if (status !== 'cancelled') {
+        cur.totalSpent += Number(total) || 0;
+      }
+      map.set(key, cur);
+    };
+
+    for (const orderDoc of ordersSnap.docs) {
+      const o = orderDoc.data() || {};
+      const customerId = String(o.customer_id || '').trim();
+      const email = String(o.email || '').trim().toLowerCase();
+      if (customerId && customerId !== 'guest') {
+        addStat(statsByCustomerId, customerId, o.total, o.status);
+      } else if (email) {
+        addStat(statsByEmail, email, o.total, o.status);
+      }
+    }
+
+    const customers = customersSnap.docs
+      .map((doc) => {
+        const d = doc.data() || {};
+        const email = String(d.email || '').trim().toLowerCase();
+        const stats =
+          statsByCustomerId.get(doc.id) ||
+          statsByEmail.get(email) || { ordersCount: 0, totalSpent: 0 };
+        return sanitizeCustomerAccount(doc.id, d, stats);
+      })
+      .sort((a, b) => {
+        const cmpDate = String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+        return cmpDate !== 0 ? cmpDate : a.name.localeCompare(b.name);
+      });
+
+    return res.status(200).json({ data: customers });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 export async function listAdminUsers(req, res, next) {
   try {

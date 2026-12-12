@@ -409,6 +409,32 @@ class _DigitalReceiptCard extends StatelessWidget {
                       value: '$itemCount មុខ ($totalQty ចាន)',
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  _ReceiptRow(
+                    label: 'តម្លៃមុខម្ហូបសរុប',
+                    value: '\$${order!.subtotal.toStringAsFixed(2)}',
+                  ),
+                  if (order!.discount > 0) ...[
+                    const SizedBox(height: 12),
+                    _ReceiptRow(
+                      label: order!.promoCode != null &&
+                              order!.promoCode!.isNotEmpty
+                          ? 'បញ្ចុះតម្លៃ (${order!.promoCode})'
+                          : 'បញ្ចុះតម្លៃ',
+                      value: '-\$${order!.discount.toStringAsFixed(2)}',
+                      valueColor: OrderSuccessScreen._successGreen,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  _ReceiptRow(
+                    label: 'ថ្លៃដឹកជញ្ជូន',
+                    value: order!.shippingFee == 0
+                        ? 'ឥតគិតថ្លៃ'
+                        : '\$${order!.shippingFee.toStringAsFixed(2)}',
+                    valueColor: order!.shippingFee == 0
+                        ? OrderSuccessScreen._successGreen
+                        : null,
+                  ),
                 ],
               ],
             ),
@@ -495,11 +521,13 @@ class _ReceiptRow extends StatelessWidget {
   final String label;
   final String? value;
   final Widget? trailing;
+  final Color? valueColor;
 
   const _ReceiptRow({
     required this.label,
     this.value,
     this.trailing,
+    this.valueColor,
   });
 
   @override
@@ -521,9 +549,9 @@ class _ReceiptRow extends StatelessWidget {
             child: Text(
               value ?? '',
               textAlign: TextAlign.end,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: OrderSuccessScreen._textDark,
+                color: valueColor ?? OrderSuccessScreen._textDark,
                 fontSize: 13,
               ),
             ),

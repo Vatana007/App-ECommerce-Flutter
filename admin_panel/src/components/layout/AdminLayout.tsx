@@ -76,9 +76,15 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Administration',
     items: [
       {
+        to: '/customers',
+        label: 'Customers',
+        icon: Users,
+        roles: ['super_admin', 'manager'],
+      },
+      {
         to: '/users',
         label: 'Team & Roles',
-        icon: Users,
+        icon: Lock,
         roles: ['super_admin', 'manager'],
       },
       {

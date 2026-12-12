@@ -76,6 +76,7 @@ class OrderEntity {
   final String? khqrString;
   final String? khqrMd5;
   final String deliveryType;
+  final String? promoCode;
   final String? notes;
   final DateTime? paidAt;
   final DateTime createdAt;
@@ -95,6 +96,7 @@ class OrderEntity {
     this.khqrString,
     this.khqrMd5,
     this.deliveryType = 'delivery',
+    this.promoCode,
     this.notes,
     this.paidAt,
     required this.createdAt,
@@ -197,6 +199,7 @@ class OrderEntity {
           json['order_type']?.toString() ??
           json['delivery_type']?.toString() ??
           'delivery',
+      promoCode: json['promoCode']?.toString() ?? json['promo_code']?.toString(),
       notes: json['notes']?.toString(),
       paidAt: json['paid_at'] != null
           ? DateTime.tryParse(json['paid_at'].toString())
@@ -226,6 +229,7 @@ class OrderEntity {
         'khqr_string': khqrString,
         'khqr_md5': khqrMd5,
         'delivery_type': deliveryType,
+        if (promoCode != null && promoCode!.isNotEmpty) 'promoCode': promoCode,
         'notes': notes,
         'paid_at': paidAt?.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
@@ -282,6 +286,7 @@ class OrderEntity {
       khqrString: khqrString ?? this.khqrString,
       khqrMd5: khqrMd5 ?? this.khqrMd5,
       deliveryType: deliveryType,
+      promoCode: promoCode,
       notes: notes,
       paidAt: paidAt ?? this.paidAt,
       createdAt: createdAt,

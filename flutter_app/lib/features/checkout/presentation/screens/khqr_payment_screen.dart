@@ -464,6 +464,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
       } else {
         finalOrder = await ref.read(checkoutProvider.notifier).submitPaidOrder(
               draftOrder: widget.order,
+              promoCode: widget.order.promoCode,
               khqrString: _khqrPayload,
               khqrMd5: _khqrMd5,
             );

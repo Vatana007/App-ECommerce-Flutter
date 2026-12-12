@@ -50,14 +50,6 @@ class ProfileScreen extends ConsumerWidget {
                     customerAuth: customerAuth,
                     onLoginTap: () => context.push('/auth?mode=login'),
                     onRegisterTap: () => context.push('/auth?mode=register'),
-                    onEditTap: user == null
-                        ? null
-                        : () => _showEditContactSheet(
-                              context,
-                              ref,
-                              initialPhone: user.phone,
-                              initialAddress: user.address,
-                            ),
                   ),
                   const SizedBox(height: 16),
 
@@ -382,13 +374,11 @@ class _ProfileHeaderCard extends StatelessWidget {
   final CustomerAuthState customerAuth;
   final VoidCallback onLoginTap;
   final VoidCallback onRegisterTap;
-  final VoidCallback? onEditTap;
 
   const _ProfileHeaderCard({
     required this.customerAuth,
     required this.onLoginTap,
     required this.onRegisterTap,
-    this.onEditTap,
   });
 
   @override
@@ -634,24 +624,6 @@ class _ProfileHeaderCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (onEditTap != null)
-                          Material(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            shape: const CircleBorder(),
-                            child: InkWell(
-                              onTap: onEditTap,
-                              customBorder: const CircleBorder(),
-                              child: const SizedBox(
-                                width: 38,
-                                height: 38,
-                                child: Icon(
-                                  Icons.edit_rounded,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                              ),
-                            ),
-                          ),
                       ],
                     ),
             ),

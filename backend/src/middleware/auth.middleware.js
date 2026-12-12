@@ -9,6 +9,7 @@ export const ADMIN_CSRF_COOKIE = 'phum_yeung_admin_csrf';
 // Short-lived cache (30s) to avoid hitting Firestore on every admin request while
 // still enforcing near-real-time revocation when invalidated on logout/suspend/role change.
 export const adminSessionCache = new TtlCache(30 * 1000);
+export const customerSessionCache = new TtlCache(30 * 1000);
 
 export function parseCookies(cookieHeader = '') {
   const result = {};
@@ -35,9 +36,10 @@ function timingSafeEquals(a, b) {
 }
 
 /**
- * Verifies Bearer JWT token issued at customer login/OTP verification.
+ * Verifies Bearer JWT token issued at customer login/OTP verification,
+ * and checks Firestore `tokenVersion` so password resets instantly revoke old tokens.
  */
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
     return res.status(401).json({
@@ -47,15 +49,54 @@ export function requireAuth(req, res, next) {
   }
 
   const token = authHeader.slice(7).trim();
+  let decoded;
   try {
-    const decoded = jwt.verify(token, env.jwtSecret);
-    req.user = decoded;
-    return next();
+    decoded = jwt.verify(token, env.jwtSecret);
   } catch {
     return res.status(401).json({
       success: false,
       message: 'Unauthorized: invalid or expired token',
     });
+  }
+
+  if (!decoded?.id) {
+    return res.status(401).json({
+      success: false,
+      message: 'Unauthorized: invalid token payload',
+    });
+  }
+
+  try {
+    const getDb = req.app?.locals?.getDb;
+    if (typeof getDb === 'function') {
+      const cacheKey = `customer:${decoded.id}`;
+      let cachedVersion = customerSessionCache.get(cacheKey);
+      if (cachedVersion === undefined || cachedVersion === null) {
+        const db = getDb();
+        const doc = await db.collection('customers').doc(String(decoded.id)).get();
+        if (!doc.exists) {
+          return res.status(401).json({
+            success: false,
+            message: 'Unauthorized: account no longer exists',
+          });
+        }
+        cachedVersion = Number(doc.data()?.tokenVersion) || 1;
+        customerSessionCache.set(cacheKey, cachedVersion);
+      }
+
+      const tokenVersion = Number(decoded.tv) || 1;
+      if (tokenVersion !== cachedVersion) {
+        return res.status(401).json({
+          success: false,
+          message: 'Unauthorized: session has been revoked',
+        });
+      }
+    }
+
+    req.user = decoded;
+    return next();
+  } catch (err) {
+    return next(err);
   }
 }
 

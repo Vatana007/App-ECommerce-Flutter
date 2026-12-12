@@ -12,6 +12,7 @@ import {
   getAdminMe,
   getAdminSession,
   getAdminSettings,
+  listAdminCustomers,
   listAdminOrders,
   listAdminPromos,
   listAdminUsers,
@@ -76,6 +77,7 @@ router.get('/promos', requireRole('super_admin', 'manager'), listAdminPromos);
 router.post('/promos', requireRole('super_admin', 'manager'), createAdminPromo);
 router.patch('/promos/:code', requireRole('super_admin', 'manager'), toggleAdminPromo);
 
+router.get('/customers', requireRole('super_admin', 'manager'), listAdminCustomers);
 router.get('/users', requireRole('super_admin', 'manager'), listAdminUsers);
 router.post('/users', requireRole('super_admin', 'manager'), createAdminUser);
 router.patch('/users/:id/role', requireRole('super_admin'), updateAdminUserRole);

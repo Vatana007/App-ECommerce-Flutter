@@ -41,7 +41,8 @@ export function App() {
                   {/* RBAC: Manager & Super Admin */}
                   <Route element={<RoleGuard allowedRoles={['super_admin', 'manager']} />}>
                     <Route path="/promos" element={<PromosPage />} />
-                    <Route path="/users" element={<UsersPage />} />
+                    <Route path="/customers" element={<UsersPage defaultTab="customers" />} />
+                    <Route path="/users" element={<UsersPage defaultTab="team" />} />
                   </Route>
 
                   {/* RBAC: Super Admin only */}

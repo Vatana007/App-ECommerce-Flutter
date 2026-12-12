@@ -27,10 +27,10 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       final user = customerAuth.user!;
       return CheckoutState(
         address: ShippingAddress(
-          name: user.name,
-          phone: user.phone.isNotEmpty ? user.phone : '012 889 977',
-          street: user.address.isNotEmpty ? user.address : 'ផ្ទះលេខ ១២, ផ្លូវ ២៧១',
-          city: 'Phnom Penh',
+          name: user.name.trim(),
+          phone: user.phone.trim(),
+          street: user.address.trim(),
+          city: user.address.trim().isNotEmpty ? 'Phnom Penh' : '',
         ),
       );
     }
@@ -66,6 +66,8 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
         : 0.0;
     final billNumber =
         'PY-ORD-${DateTime.now().millisecondsSinceEpoch.toString().substring(9)}';
+    final normalizedPromo =
+        promoCode != null && promoCode.trim().isNotEmpty ? promoCode.trim() : null;
 
     return OrderEntity(
       id: billNumber,
@@ -83,6 +85,7 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
         if (user?.email != null && user!.email.isNotEmpty) 'email': user.email,
       },
       deliveryType: state.shippingOption.id == 'pickup' ? 'pickup' : 'delivery',
+      promoCode: normalizedPromo,
       notes: state.address.note,
       createdAt: DateTime.now(),
     );
@@ -112,6 +115,8 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
     final isPickup = draftOrder.deliveryType == 'pickup';
 
     final token = customerAuth.user?.token ?? '';
+    final resolvedPromoCode =
+        (promoCode ?? draftOrder.promoCode ?? state.promoCode)?.trim();
     final payload = {
       'customerName': customerName,
       'phone': phone,
@@ -130,8 +135,8 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
                 'quantity': item.quantity,
               })
           .toList(),
-      if ((promoCode ?? state.promoCode) != null)
-        'promoCode': promoCode ?? state.promoCode,
+      if (resolvedPromoCode != null && resolvedPromoCode.isNotEmpty)
+        'promoCode': resolvedPromoCode,
     };
 
     final dio = ref.read(dioProvider);

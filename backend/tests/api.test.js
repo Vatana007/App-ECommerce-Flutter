@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { catalogCache } from '../src/utils/cache.js';
@@ -146,6 +147,13 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         minSubtotal: 0,
         active: true,
       },
+      PAUSED20: {
+        code: 'PAUSED20',
+        discount_type: 'percentage',
+        rate: 20,
+        minSubtotal: 0,
+        active: false,
+      },
     },
   });
 
@@ -253,7 +261,15 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     });
     assert.equal(badAvatarRes.status, 400);
 
-    // 4. Promo Validation
+    // 4. Promo List & Validation
+    const activePromosRes = await fetch(`${baseUrl}/promos`);
+    assert.equal(activePromosRes.status, 200);
+    const activePromosJson = await activePromosRes.json();
+    assert.deepEqual(
+      activePromosJson.data.map((p) => p.code),
+      ['PHUM10'],
+    );
+
     const promoRes = await fetch(`${baseUrl}/promos/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -517,6 +533,157 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       body: JSON.stringify({ email: 'lockout@example.com', code: realOtp2 }),
     });
     assert.equal(afterLockoutRes.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/promos returns empty list when all admin promos are paused', async () => {
+  const pausedDb = createMockFirestore({
+    promos: {
+      PHUM10: {
+        code: 'PHUM10',
+        discount_type: 'percentage',
+        rate: 10,
+        minSubtotal: 0,
+        active: false,
+      },
+      KHMER20: {
+        code: 'KHMER20',
+        discount_type: 'percentage',
+        rate: 20,
+        minSubtotal: 5,
+        active: false,
+      },
+    },
+  });
+
+  const app = createApp({ dbProvider: () => pausedDb });
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/promos`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual(json.data, []);
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/admin/customers returns sanitized customer accounts with order totals and enforces RBAC', async () => {
+  const passwordHash = await bcrypt.hash('Password123!', 4);
+  const db = createMockFirestore({
+    admin_users: {
+      mgr_1: {
+        id: 'mgr_1',
+        name: 'Manager User',
+        email: 'mgr@phumyeung.kh',
+        role: 'manager',
+        status: 'active',
+        tokenVersion: 1,
+        passwordHash,
+      },
+      staff_1: {
+        id: 'staff_1',
+        name: 'Staff User',
+        email: 'staff@phumyeung.kh',
+        role: 'staff',
+        status: 'active',
+        tokenVersion: 1,
+        passwordHash,
+      },
+    },
+    customers: {
+      cust_1: {
+        name: 'Sokha Chan',
+        email: 'sokha@example.com',
+        phone: '012345678',
+        address: 'Phnom Penh',
+        isVerified: true,
+        passwordHash: 'secret_hash_must_never_leak',
+        otpCode: '999999',
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+      cust_2: {
+        name: 'Dara Kim',
+        email: 'dara@example.com',
+        phone: '',
+        address: '',
+        isVerified: false,
+        passwordHash: 'secret_hash_2',
+        createdAt: '2026-12-11T10:00:00.000Z',
+      },
+    },
+    orders: {
+      ord_1: {
+        orderId: 'ord_1',
+        customer_id: 'cust_1',
+        total: 12.5,
+        status: 'completed',
+      },
+      ord_2: {
+        orderId: 'ord_2',
+        customer_id: 'cust_1',
+        total: 5.0,
+        status: 'cancelled',
+      },
+    },
+  });
+
+  const app = createApp({ dbProvider: () => db });
+  const server = app.listen(0);
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    // 1. Unauthenticated must be rejected
+    const unauthRes = await fetch(`${baseUrl}/admin/customers`);
+    assert.equal(unauthRes.status, 401);
+
+    // Helper to login and build Cookie + CSRF headers
+    const loginAdmin = async (email) => {
+      const loginRes = await fetch(`${baseUrl}/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: 'Password123!' }),
+      });
+      assert.equal(loginRes.status, 200);
+      const setCookies = loginRes.headers.getSetCookie
+        ? loginRes.headers.getSetCookie()
+        : [loginRes.headers.get('set-cookie')].filter(Boolean);
+      const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
+      const body = await loginRes.json();
+      return {
+        Cookie: cookieHeader,
+        'X-CSRF-Token': body.data.csrfToken,
+      };
+    };
+
+    // 2. Staff role must be forbidden (403)
+    const staffHeaders = await loginAdmin('staff@phumyeung.kh');
+    const staffRes = await fetch(`${baseUrl}/admin/customers`, { headers: staffHeaders });
+    assert.equal(staffRes.status, 403);
+
+    // 3. Manager role can list all customer accounts cleanly sanitized
+    const mgrHeaders = await loginAdmin('mgr@phumyeung.kh');
+    const res = await fetch(`${baseUrl}/admin/customers`, { headers: mgrHeaders });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.data.length, 2);
+
+    // Sorted newest first: cust_2 then cust_1
+    assert.equal(json.data[0].id, 'cust_2');
+    assert.equal(json.data[0].isVerified, false);
+    assert.equal(json.data[0].passwordHash, undefined);
+
+    assert.equal(json.data[1].id, 'cust_1');
+    assert.equal(json.data[1].email, 'sokha@example.com');
+    assert.equal(json.data[1].ordersCount, 2);
+    assert.equal(json.data[1].totalSpent, 12.5);
+    assert.equal(json.data[1].passwordHash, undefined);
+    assert.equal(json.data[1].otpCode, undefined);
   } finally {
     server.close();
   }
