@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,12 +31,49 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   final ValueNotifier<int> _quantityNotifier = ValueNotifier<int>(1);
   final ValueNotifier<int> _selectedImageIndexNotifier = ValueNotifier<int>(0);
+  OverlayEntry? _cartAlertOverlay;
+  Timer? _cartAlertTimer;
 
   @override
   void dispose() {
+    _dismissCartAlert();
     _quantityNotifier.dispose();
     _selectedImageIndexNotifier.dispose();
     super.dispose();
+  }
+
+  void _dismissCartAlert() {
+    _cartAlertTimer?.cancel();
+    _cartAlertTimer = null;
+    _cartAlertOverlay?.remove();
+    _cartAlertOverlay = null;
+  }
+
+  void _showAddedToCartAlert(Product product, int quantity) {
+    _dismissCartAlert();
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (ctx) => _AnimatedAddedToCartAlert(
+        productName: product.nameKm.isNotEmpty ? product.nameKm : product.name,
+        quantity: quantity,
+        onViewCart: () {
+          _dismissCartAlert();
+          if (mounted) context.push('/cart');
+        },
+        onDismiss: _dismissCartAlert,
+      ),
+    );
+
+    _cartAlertOverlay = entry;
+    overlay.insert(entry);
+    _cartAlertTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (_cartAlertOverlay == entry) {
+        _dismissCartAlert();
+      }
+    });
   }
 
   String _categoryNameKm(String categoryId) => switch (categoryId.toLowerCase()) {
@@ -605,6 +643,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                   onAddToCart: (qty) {
                     HapticFeedback.lightImpact();
                     cartNotifier.addToCart(product, quantity: qty);
+                    _showAddedToCartAlert(product, qty);
                   },
                 ),
               ),
@@ -1001,6 +1040,184 @@ class _ProductStickyActionBar extends StatelessWidget {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _AnimatedAddedToCartAlert extends StatefulWidget {
+  final String productName;
+  final int quantity;
+  final VoidCallback onViewCart;
+  final VoidCallback onDismiss;
+
+  const _AnimatedAddedToCartAlert({
+    required this.productName,
+    required this.quantity,
+    required this.onViewCart,
+    required this.onDismiss,
+  });
+
+  @override
+  State<_AnimatedAddedToCartAlert> createState() =>
+      _AnimatedAddedToCartAlertState();
+}
+
+class _AnimatedAddedToCartAlertState extends State<_AnimatedAddedToCartAlert>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<double> _scaleAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, -0.35),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOut,
+    );
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final topPadding = MediaQuery.of(context).padding.top + 12;
+
+    return Positioned(
+      top: topPadding,
+      left: 16,
+      right: 16,
+      child: Material(
+        color: Colors.transparent,
+        child: FadeTransition(
+          opacity: _fadeAnimation,
+          child: SlideTransition(
+            position: _slideAnimation,
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              child: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  if ((details.primaryVelocity ?? 0) < -150) {
+                    widget.onDismiss();
+                  }
+                },
+                child: Container(
+                  key: const Key('added_to_cart_alert'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _kTextDark,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0.4, end: 1.0),
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.elasticOut,
+                        builder: (context, value, child) => Transform.scale(
+                          scale: value,
+                          child: child,
+                        ),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: const BoxDecoration(
+                            color: _kBadgeGreen,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.check_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'បានបន្ថែមទៅកន្ត្រក',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${widget.productName}  ×${widget.quantity}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFD1D5DB),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: widget.onViewCart,
+                        style: TextButton.styleFrom(
+                          backgroundColor: _kDetailOrange,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'មើលកន្ត្រក',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

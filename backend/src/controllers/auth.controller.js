@@ -2,10 +2,33 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import { sendOtpEmail } from '../utils/mailer.js';
+import { customerSessionCache } from '../middleware/auth.middleware.js';
+import { sendOtpEmail, sendPasswordResetOtpEmail } from '../utils/mailer.js';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+const RESET_OTP_TTL_MS = 10 * 60 * 1000;
+const RESET_OTP_COOLDOWN_MS = 60 * 1000;
+const MAX_RESET_OTP_ATTEMPTS = 5;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const GENERIC_FORGOT_MESSAGE =
+  'ប្រសិនបើអ៊ីមែលនេះមានក្នុងប្រព័ន្ធ លេខកូដ ៦ ខ្ទង់ត្រូវបានផ្ញើទៅកាន់អ៊ីមែលរបស់អ្នកហើយ';
+const GENERIC_RESET_INVALID_MESSAGE =
+  'លេខកូដសម្ងាត់មិនត្រឹមត្រូវ ឬផុតកំណត់ហើយ';
+
+function hashResetOtp(email, code) {
+  return crypto
+    .createHmac('sha256', env.jwtSecret)
+    .update(`customer-password-reset:${email}:${code}`)
+    .digest('hex');
+}
+
+function isStrongResetPassword(password) {
+  if (typeof password !== 'string') return false;
+  if (password.length < 8 || password.length > 128) return false;
+  return /[A-Za-z]/.test(password) && /\d/.test(password);
+}
 
 function generateOtp() {
   return String(crypto.randomInt(100000, 1000000));
@@ -53,6 +76,7 @@ function signToken(customer) {
       id: customer.id,
       email: customer.email,
       role: customer.role || 'customer',
+      tv: Number(customer.tokenVersion) || 1,
     },
     env.jwtSecret,
     { expiresIn: '7d' },
@@ -464,6 +488,241 @@ export async function updateCustomerProfile(req, res, next) {
     return res.status(200).json({
       success: true,
       data: sanitizeCustomer(docSnap.id, updated),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Initiates a hardened server-side password reset via 6-digit Gmail OTP.
+ * - Never leaks whether the email exists (zero enumeration)
+ * - Never leaks OTP / devCode / delivery status in HTTP response
+ * - Stores only HMAC-SHA256 hash of the OTP in Firestore (never plaintext)
+ * - Enforces server-side 60s resend cooldown per account
+ */
+export async function forgotCustomerPassword(req, res, next) {
+  try {
+    const rawEmail = req.body?.email;
+    if (typeof rawEmail !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'សូមបញ្ចូលអ៊ីមែលឱ្យបានត្រឹមត្រូវ',
+      });
+    }
+
+    const cleanEmail = rawEmail.trim().toLowerCase().slice(0, 120);
+    if (!EMAIL_RE.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'សូមបញ្ចូលអ៊ីមែលឱ្យបានត្រឹមត្រូវ',
+      });
+    }
+
+    const db = req.app.locals.getDb();
+    const snap = await db
+      .collection('customers')
+      .where('email', '==', cleanEmail)
+      .limit(1)
+      .get();
+
+    // Always return identical generic 200 to prevent email enumeration
+    if (snap.empty) {
+      return res.status(200).json({
+        success: true,
+        message: GENERIC_FORGOT_MESSAGE,
+      });
+    }
+
+    const doc = snap.docs[0];
+    const customer = doc.data();
+
+    // Only verified accounts can reset password; still return generic 200
+    if (customer.isVerified !== true) {
+      return res.status(200).json({
+        success: true,
+        message: GENERIC_FORGOT_MESSAGE,
+      });
+    }
+
+    const now = Date.now();
+    const lastSentAt = Number(customer.resetOtpLastSentAt || 0);
+    if (lastSentAt > 0 && now - lastSentAt < RESET_OTP_COOLDOWN_MS) {
+      return res.status(200).json({
+        success: true,
+        message: GENERIC_FORGOT_MESSAGE,
+      });
+    }
+
+    const otpCode = generateOtp();
+    const resetOtpHash = hashResetOtp(cleanEmail, otpCode);
+
+    await doc.ref.update({
+      resetOtpHash,
+      resetOtpExpiresAt: now + RESET_OTP_TTL_MS,
+      resetOtpAttempts: 0,
+      resetOtpLastSentAt: now,
+      updatedAt: new Date(now).toISOString(),
+    });
+
+    const mailSender =
+      typeof req.app.locals.sendPasswordResetOtpEmail === 'function'
+        ? req.app.locals.sendPasswordResetOtpEmail
+        : sendPasswordResetOtpEmail;
+
+    await mailSender({
+      to: cleanEmail,
+      name: customer.name,
+      code: otpCode,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: GENERIC_FORGOT_MESSAGE,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Completes password reset atomically inside a Firestore transaction:
+ * - Strict type validation (anti-object/NoSQL injection)
+ * - Constant-time HMAC-SHA256 verification
+ * - Atomic attempt counter with automatic OTP wipe after 5 failed guesses (anti-race-condition)
+ * - Strong password policy (8-128 chars, letters + numbers) with bcrypt cost 12
+ * - Increments `tokenVersion` & clears session cache to instantly revoke all old JWTs
+ */
+export async function resetCustomerPassword(req, res, next) {
+  try {
+    const rawEmail = req.body?.email;
+    const rawCode = req.body?.code;
+    const rawNewPassword = req.body?.newPassword;
+
+    if (
+      typeof rawEmail !== 'string' ||
+      typeof rawCode !== 'string' ||
+      typeof rawNewPassword !== 'string'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'ទិន្នន័យមិនត្រឹមត្រូវទេ',
+      });
+    }
+
+    const cleanEmail = rawEmail.trim().toLowerCase().slice(0, 120);
+    const cleanCode = rawCode.trim();
+    const cleanNewPassword = rawNewPassword.trim();
+
+    if (!EMAIL_RE.test(cleanEmail) || !/^\d{6}$/.test(cleanCode)) {
+      return res.status(400).json({
+        success: false,
+        message: GENERIC_RESET_INVALID_MESSAGE,
+      });
+    }
+
+    if (!isStrongResetPassword(cleanNewPassword)) {
+      return res.status(400).json({
+        success: false,
+        message: 'ពាក្យសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៨ តួអក្សរ និងមានទាំងអក្សរ និងលេខ',
+      });
+    }
+
+    const db = req.app.locals.getDb();
+    const snap = await db
+      .collection('customers')
+      .where('email', '==', cleanEmail)
+      .limit(1)
+      .get();
+
+    if (snap.empty) {
+      return res.status(400).json({
+        success: false,
+        message: GENERIC_RESET_INVALID_MESSAGE,
+      });
+    }
+
+    const docRef = snap.docs[0].ref;
+    const docId = snap.docs[0].id;
+    const candidateHash = hashResetOtp(cleanEmail, cleanCode);
+
+    // Pre-hash password outside the Firestore transaction to keep the transaction fast & atomic
+    const nextPasswordHash = await bcrypt.hash(cleanNewPassword, 12);
+
+    const outcome = await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(docRef);
+      if (!freshSnap.exists) {
+        return { ok: false, status: 400, message: GENERIC_RESET_INVALID_MESSAGE };
+      }
+
+      const customer = freshSnap.data();
+      const now = Date.now();
+      const storedHash = typeof customer.resetOtpHash === 'string' ? customer.resetOtpHash : '';
+      const expiresAt = Number(customer.resetOtpExpiresAt || 0);
+      const attempts = Number(customer.resetOtpAttempts || 0);
+
+      if (customer.isVerified !== true || !storedHash || now > expiresAt) {
+        if (storedHash && now > expiresAt) {
+          tx.update(docRef, {
+            resetOtpHash: null,
+            resetOtpExpiresAt: null,
+            resetOtpAttempts: 0,
+            updatedAt: new Date(now).toISOString(),
+          });
+        }
+        return { ok: false, status: 400, message: GENERIC_RESET_INVALID_MESSAGE };
+      }
+
+      if (!timingSafeEqualsStr(storedHash, candidateHash)) {
+        const nextAttempts = attempts + 1;
+        const exhausted = nextAttempts >= MAX_RESET_OTP_ATTEMPTS;
+        tx.update(docRef, {
+          resetOtpAttempts: exhausted ? 0 : nextAttempts,
+          ...(exhausted
+            ? {
+                resetOtpHash: null,
+                resetOtpExpiresAt: null,
+              }
+            : {}),
+          updatedAt: new Date(now).toISOString(),
+        });
+        return {
+          ok: false,
+          status: exhausted ? 429 : 400,
+          message: exhausted
+            ? 'អ្នកបានវាយលេខកូដខុស ៥ ដងហើយ លេខកូដត្រូវបានលុបចោល សូមស្នើសុំលេខកូដថ្មីម្តងទៀត'
+            : GENERIC_RESET_INVALID_MESSAGE,
+        };
+      }
+
+      const nextTokenVersion = (Number(customer.tokenVersion) || 1) + 1;
+      tx.update(docRef, {
+        passwordHash: nextPasswordHash,
+        tokenVersion: nextTokenVersion,
+        passwordChangedAt: now,
+        resetOtpHash: null,
+        resetOtpExpiresAt: null,
+        resetOtpAttempts: 0,
+        resetOtpLastSentAt: null,
+        updatedAt: new Date(now).toISOString(),
+      });
+
+      return { ok: true, nextTokenVersion };
+    });
+
+    if (!outcome.ok) {
+      return res.status(outcome.status).json({
+        success: false,
+        message: outcome.message,
+      });
+    }
+
+    // Immediately revoke all existing cached customer JWTs
+    customerSessionCache.invalidate(`customer:${docId}`);
+
+    return res.status(200).json({
+      success: true,
+      message: 'កំណត់ពាក្យសម្ងាត់ថ្មីដោយជោគជ័យ សូមចូលគណនីដោយប្រើពាក្យសម្ងាត់ថ្មី',
     });
   } catch (err) {
     return next(err);

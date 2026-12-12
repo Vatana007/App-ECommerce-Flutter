@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../shared/widgets/app_back_button.dart';
 import '../providers/customer_auth_provider.dart';
+import '../widgets/forgot_password_sheet.dart';
 
 enum AuthMode { login, register, verify }
 
@@ -266,22 +267,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   void _showForgotPasswordDialog() {
-    showDialog(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('ភ្លេចពាក្យសម្ងាត់?', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: const Text(
-          'សូមទាក់ទងផ្នែកបម្រើអតិថិជនតាមរយៈ Telegram: @phum_yeung_support ឬទូរស័ព្ទ 012 345 678 ដើម្បីកំណត់ពាក្យសម្ងាត់ឡើងវិញ។',
-          style: TextStyle(fontSize: 13, height: 1.5),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: _kAuthOrange),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('យល់ព្រម'),
-          ),
-        ],
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ForgotPasswordSheet(
+        initialEmail: _loginEmailController.text.trim(),
+        onResetSuccess: (email, message) {
+          if (!mounted) return;
+          setState(() {
+            _mode = AuthMode.login;
+            _loginEmailController.text = email;
+            _loginPasswordController.clear();
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: const Color(0xFF047857),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
       ),
     );
   }
